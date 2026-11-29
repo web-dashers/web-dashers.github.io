@@ -2791,6 +2791,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           selectedIcon.setVisible(true).setTexture(this.textures.exists("custom_cube_icon_hd") ? "custom_cube_icon_hd" : "custom_cube_icon").setTint(0xffffff);
           const cs = Math.min(80 / (selectedIcon.width || 80), 80 / (selectedIcon.height || 80)) * 0.85;
           selectedIcon.setScale(cs);
+          selectedIcon.setY(previewY);
+          const glowInfo = getAtlasFrame(this, "player_02_glow_001.png");
+          if (glowInfo && window.iconGlowEnabled) {
+              selectedIconGlow.setTexture(glowInfo.atlas, glowInfo.frame).setScale(selectedIcon.displayWidth / 60).setPosition(selectedIcon.x, selectedIcon.y).setTint(window.iconGlowColor).setVisible(true);
+          }
           selectedIconExtra.setVisible(false);
           selectedIconWhite.setVisible(false);
           return;
@@ -3559,10 +3564,15 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             const pvSize = _pv(tab).size * previewScale;
             const y = -167.5 + _pv(tab).y * previewScale;
             if (tab === "icon" && window.customCubeIconSrc && this.textures.exists("custom_cube_icon")) {
-              const img = this.add.image(x, y, this.textures.exists("custom_cube_icon_hd") ? "custom_cube_icon_hd" : "custom_cube_icon");
-              img.setScale(Math.min(80 / (img.width || 80), 80 / (img.height || 80)) * 0.85 * previewScale);
-              previews.add(img);
-              return;
+                const img = this.add.image(x, y, this.textures.exists("custom_cube_icon_hd") ? "custom_cube_icon_hd" : "custom_cube_icon");
+                img.setScale(Math.min(80 / (img.width || 80), 80 / (img.height || 80)) * 0.85 * previewScale);
+                const glowInfo = getAtlasFrame(this, "player_02_glow_001.png");
+                if (glowInfo && window.iconGlowEnabled) {
+                    const glow = this.add.image(x, y, glowInfo.atlas, glowInfo.frame).setScale(img.displayWidth / 60).setTint(window.iconGlowColor);
+                    previews.add(glow);
+                }
+                previews.add(img);
+                return;
             }
             if (_isSegmentedIconTab(tab)) {
               const icon = _createSegmentedIconComposite(tab, frame, x, y, pvSize, 0, false);

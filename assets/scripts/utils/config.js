@@ -190,7 +190,7 @@ function getEquippedIconBases() {
   const robot = window.currentRobot || localStorage.getItem("iconCurrentRobot") || "robot_01";
   const list = [window.currentPlayer, window.currentShip, window.currentBall,
                 window.currentWave, window.currentBird, window.currentSpider, robot, window.currentSwing];
-  const out = [];
+  const out = ["player_02"];
   for (const v of list) {
     const b = iconBaseOf(String(v || "") + "_001.png");
     if (b && !out.includes(b)) out.push(b);
@@ -595,8 +595,17 @@ function _applyCustomCubeIcon(scene) {
   sprite.setTint(0xffffff);
   sprite._customCubeIcon = true;
   sprite._defaultMiniIconFrame = null;
-  for (const l of [player._playerGlowLayer, player._playerOverlayLayer, player._playerExtraLayer]) {
-    if (l && l.sprite) l.sprite.setVisible(false);
+  for (const l of [player._playerOverlayLayer, player._playerExtraLayer]) {
+      if (l && l.sprite) l.sprite.setVisible(false);
+  }
+  const glow = getAtlasFrame(scene, "player_02_glow_001.png");
+  if (glow && player._playerGlowLayer?.sprite) {
+      const glowSprite = player._playerGlowLayer.sprite;
+      glowSprite.setTexture(glow.atlas, glow.frame);
+      glowSprite.setTint(window.iconGlowColor);
+      glowSprite._glowEnabled = !!window.iconGlowEnabled;
+      glowSprite.setVisible(sprite.visible && glowSprite._glowEnabled);
+      glowSprite._defaultMiniIconFrame = null;
   }
 }
 
@@ -612,6 +621,11 @@ function _removeCustomCubeIcon(scene) {
   }
   sprite._customCubeIcon = false;
   sprite._defaultMiniIconFrame = null;
+  const glow = getAtlasFrame(scene, `${window.currentPlayer}_glow_001.png`);
+  if (glow && player._playerGlowLayer?.sprite) {
+      player._playerGlowLayer.sprite.setTexture(glow.atlas, glow.frame);
+      player._playerGlowLayer.sprite._defaultMiniIconFrame = null;
+  }
   if (player._playerOverlayLayer && player._playerOverlayLayer.sprite) {
     player._playerOverlayLayer.sprite.setTint(window.secondaryColor);
   }

@@ -697,7 +697,15 @@ class PlayerObject {
     };
     for (const layer of (this._allLayers || [])) applyLayer(layer);
     if (this._playerSpriteLayer?.sprite && !this._playerSpriteLayer.sprite._customCubeIcon) this._playerSpriteLayer.sprite.setTint(this._primaryColor());
-    if (this._playerGlowLayer?.sprite) this._playerGlowLayer.sprite.setTint(window.iconGlowColor);
+    if (this._playerGlowLayer?.sprite) {
+        this._playerGlowLayer.sprite.setTint(window.iconGlowColor);
+        if (this._playerSpriteLayer?.sprite._customCubeIcon) {
+            this._playerGlowLayer.sprite.setVisible(
+                !!window.iconGlowEnabled &&
+                this._playerSpriteLayer.sprite.visible
+            );
+        }
+    }
     if (this._playerOverlayLayer?.sprite) this._playerOverlayLayer.sprite.setTint(this._secondaryColor());
     if (this._shipSpriteLayer?.sprite) this._shipSpriteLayer.sprite.setTint(this._primaryColor());
     if (this._shipGlowLayer?.sprite) this._shipGlowLayer.sprite.setTint(window.iconGlowColor);
@@ -749,10 +757,15 @@ class PlayerObject {
   _syncOtherDualGravityForBlueBoost() {
     const scene = this._scene;
     if (!scene?._isDual) return;
+    const otherState = this.p === scene._state ? scene._state2 : scene._state;
+    const previousGravity = otherState.gravityFlipped;
     if (this.p === scene._state && typeof scene._syncDualGlobalsFromPrimary === "function") {
       scene._syncDualGlobalsFromPrimary({ forceGravitySync: true });
     } else if (this.p === scene._state2 && typeof scene._syncDualGlobalsFromSecondary === "function") {
       scene._syncDualGlobalsFromSecondary({ forceGravitySync: true });
+    }
+    if (this.p.isBall && otherState.gravityFlipped !== previousGravity) {
+        otherState.yVelocity *= 0.5;
     }
   }
   _markActivatedOrbSprites(gameObj) {
@@ -1609,8 +1622,8 @@ class PlayerObject {
 
     this._allLayers = [...this._playerLayers, ...this._ballLayers, ...this._waveLayers, ...this._shipLayers, ...this._spiderLayers, ...this._robotLayers, ...this._birdLayers, ...this._swingLayers];
     this._applyPlayerTints();
-    if (this._playerGlowLayer) this._playerGlowLayer.sprite.setVisible(!!window.iconGlowEnabled && this._playerSpriteLayer.sprite.visible && !this._playerSpriteLayer.sprite._customCubeIcon);
-    
+    if (this._playerGlowLayer) this._playerGlowLayer.sprite.setVisible(!!window.iconGlowEnabled && this._playerSpriteLayer.sprite.visible);    
+
     this._swingFlames = [];
     if (_textureHasFrameSafe(spriteY, "GJ_GameSheetIcons", "fireBoost_001.png")) {
       for (let i = 0; i < 3; i++) {
@@ -2045,7 +2058,7 @@ class PlayerObject {
     const isCustom = this._playerSpriteLayer && this._playerSpriteLayer.sprite._customCubeIcon;
     this._playerSpriteLayer.sprite.setVisible(_0x411813);
     if (this._playerGlowLayer) {
-      this._playerGlowLayer.sprite.setVisible(isCustom ? false : (_0x411813 && this._playerGlowLayer.sprite._glowEnabled));
+      this._playerGlowLayer.sprite.setVisible(_0x411813 && this._playerGlowLayer.sprite._glowEnabled);
     }
     if (this._playerOverlayLayer) {
       this._playerOverlayLayer.sprite.setVisible(isCustom ? false : _0x411813);
@@ -5297,20 +5310,13 @@ if (this.p.isFlying || this.p.isUfo) {
         _broadPhaseHit = (_dx * _dx + _dy * _dy) <= (gameObj.hitbox_radius + _broadSize) * (gameObj.hitbox_radius + _broadSize);
       } else if (gameObj.type === hazardType && gameObj.rotationDegrees % 90 !== 0) {
           const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
-          const nearestRotation = Math.round(gameObj.rotationDegrees / 90) * 90;
-          const swapDimensions = nearestRotation % 180 !== 0;
-          const broadW = swapDimensions ? gameObj.h : gameObj.w;
-          const broadH = swapDimensions ? gameObj.w : gameObj.h;
-          _broadPhaseHit =
-              Math.abs(pieceWidth - gameObj.x) < _broadSize + broadW / 2 &&
-              Math.abs(playersY - gameObj.y) < _broadSize + broadH / 2 &&
-              this._rotatedRectanglesOverlap(
-                  pieceWidth, playersY,
-                  _broadSize, _broadSize, playerRotation,
-                  gameObj.x, gameObj.y,
-                  gameObj.w / 2, gameObj.h / 2,
-                  -gameObj.rotationDegrees
-              );
+          _broadPhaseHit = this._rotatedRectanglesOverlap(
+              pieceWidth, playersY,
+              _broadSize, _broadSize, playerRotation,
+              gameObj.x, gameObj.y,
+              gameObj.w / 2, gameObj.h / 2,
+              -gameObj.rotationDegrees
+          );
       } else {
         _broadPhaseHit = !(pieceWidth + _broadSize <= rotatedLeft) && !(pieceWidth - _broadSize >= rotatedRight) && !(playersY + _broadSize <= rotatedTop) && !(playersY - _broadSize >= rotatedBottom);
       }
