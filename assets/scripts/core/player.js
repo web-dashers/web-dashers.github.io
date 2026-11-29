@@ -5295,9 +5295,22 @@ if (this.p.isFlying || this.p.isUfo) {
         const _dx = pieceWidth - gameObj.x;
         const _dy = playersY - gameObj.y;
         _broadPhaseHit = (_dx * _dx + _dy * _dy) <= (gameObj.hitbox_radius + _broadSize) * (gameObj.hitbox_radius + _broadSize);
-      } else if (gameObj.type === hazardType && gameObj.rotationDegrees % 360 !== 0) {
-        const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
-        _broadPhaseHit = Math.abs(pieceWidth - gameObj.x) < _broadSize + gameObj.w / 2 && Math.abs(playersY - gameObj.y) < _broadSize + gameObj.h / 2 && this._rotatedRectanglesOverlap(pieceWidth, playersY, _broadSize, _broadSize, playerRotation, gameObj.x, gameObj.y, gameObj.w / 2, gameObj.h / 2, -gameObj.rotationDegrees);
+      } else if (gameObj.type === hazardType && gameObj.rotationDegrees % 90 !== 0) {
+          const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
+          const nearestRotation = Math.round(gameObj.rotationDegrees / 90) * 90;
+          const swapDimensions = nearestRotation % 180 !== 0;
+          const broadW = swapDimensions ? gameObj.h : gameObj.w;
+          const broadH = swapDimensions ? gameObj.w : gameObj.h;
+          _broadPhaseHit =
+              Math.abs(pieceWidth - gameObj.x) < _broadSize + broadW / 2 &&
+              Math.abs(playersY - gameObj.y) < _broadSize + broadH / 2 &&
+              this._rotatedRectanglesOverlap(
+                  pieceWidth, playersY,
+                  _broadSize, _broadSize, playerRotation,
+                  gameObj.x, gameObj.y,
+                  gameObj.w / 2, gameObj.h / 2,
+                  -gameObj.rotationDegrees
+              );
       } else {
         _broadPhaseHit = !(pieceWidth + _broadSize <= rotatedLeft) && !(pieceWidth - _broadSize >= rotatedRight) && !(playersY + _broadSize <= rotatedTop) && !(playersY - _broadSize >= rotatedBottom);
       }
