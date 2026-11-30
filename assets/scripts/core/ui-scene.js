@@ -5407,7 +5407,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
               true,
               "Enable Orb Guide"
           );
-           createToggle(container, column2X, startY + (spacingY * 5), "Disable Particles",
+           createToggle(container, column2X, startY + (spacingY * 5), "Particles",
               () => window.enableParticles !== false,
               (v) => window.enableParticles = v,
               null,
