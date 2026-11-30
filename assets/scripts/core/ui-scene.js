@@ -2727,7 +2727,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             ? (isSpiderLegTag ? 1.8 : 1)
             : ((isRobotLegTag || isRobotArmTag) ? 1.8 : 1);
           const variants = [
-            ...(!muted && window.iconGlowEnabled ? [{ kind: "glow", frame: _selectorVariantFrameName(sourceTexture, "glow"), tint: window.iconGlowColor, z: zValue * 0.1 - 0.06 }] : []),
+            ...(!muted && window.iconGlowEnabled ? [{ kind: "glow", frame: _selectorVariantFrameName(sourceTexture, "glow"), tint: window.iconGlowColor, z: zValue * 0.1 - 100 }] : []),
             { kind: "base", frame: sourceTexture, tint: (muted && !window.iconGridColored) ? 0xAFAFAF : window.mainColor, z: zValue * 0.1 },
             { kind: "overlay", frame: _selectorVariantFrameName(sourceTexture, "overlay"), tint: (muted && !window.iconGridColored) ? 0xffffff : window.secondaryColor, z: zValue * 0.1 - 0.04 },
             { kind: "extra", frame: _selectorVariantFrameName(sourceTexture, "extra"), tint: null, z: zValue * 0.1 + 0.08 }

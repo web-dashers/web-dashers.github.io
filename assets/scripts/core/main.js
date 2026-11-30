@@ -45,15 +45,17 @@ const phaserConfig = {
   height: screenHeight,
   resolution: 1,
   fps: {
-    smoothStep: true
+    smoothStep: false
   },
   backgroundColor: "#000000",
   parent: document.body,
   input: {
-    windowEvents: false
+    windowEvents: false,
+    smoothFactor: 0
   },
   render: {
-    powerPreference: "default"
+    powerPreference: "default",
+    desynchronized: true
   },
   scale: {
     mode: Phaser.Scale.FIT,
