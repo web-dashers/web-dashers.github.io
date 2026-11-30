@@ -1099,6 +1099,7 @@ class GameScene extends UIScene {
         respawnDelay: window.respawnDelay,
         showGlow: window.showGlow,
         showEditorGlow: window.showEditorGlow,
+        enableParticles: window.enableParticles,
         useDirectInternet: !!window.useDirectInternet,
         enablePortalGuide: window.enablePortalGuide,
         enableOrbGuide: window.enableOrbGuide,
@@ -1137,6 +1138,7 @@ class GameScene extends UIScene {
         practiceMusicSync: false,
         showGlow: true,
         showEditorGlow: false,
+        enableParticles: true,
         useDirectInternet: true,
         enablePortalGuide: true,
         enableOrbGuide: false,
@@ -1170,6 +1172,7 @@ class GameScene extends UIScene {
     window.practiceMusicSync = !!data.practiceMusicSync;
     window.showGlow = data.showGlow;
     window.showEditorGlow = data.showEditorGlow;
+    window.enableParticles = data.enableParticles !== false;
     window.createObjectIds = data.createObjectIds;
     window.showObjectIds = data.showObjectIds;
     window.enablePortalGuide = data.enablePortalGuide;
@@ -2691,7 +2694,7 @@ class GameScene extends UIScene {
     if (this._orbGfxTimer > 33) {
       this._orbGfxTimer = 0;
       this._orbGfx.clear();
-      if (this._level && this._level._orbSprites && this._level.container) {
+      if (window.enableParticles !== false && this._level && this._level._orbSprites && this._level.container) {
         try {
         let _drawn = 0;
         const _orbTypeColorMap = ORB_PARTICLE_COLORS;

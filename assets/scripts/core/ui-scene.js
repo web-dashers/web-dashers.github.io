@@ -4989,6 +4989,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           "Solid Wave Trail": "Removes the extra details of the wave trail.",
           "Show CPS": "Shows when you click in a level in the top left of your screen.",
           "Show Glow": "Shows glow for basic object sets.",
+          "Particles": "Turns every particle effect on or off, including the player trails and portals.",
           "Cull Distance": "Changes how many objects are shown. [DOES NOT SAVE!!]",
           "Default Mini Icon": "Sets player icon in min mode to default.",
           "Safe Mode": "Enables when Noclip or Speedhack are on. Disables level Completion when enabled.",
@@ -5405,6 +5406,14 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
               25,
               true,
               "Enable Orb Guide"
+          );
+           createToggle(container, column2X, startY + (spacingY * 5), "Disable Particles",
+              () => window.enableParticles !== false,
+              (v) => window.enableParticles = v,
+              null,
+              25,
+              true,
+              "Particles"
           );
            createToggle(container, column2X, startY + (spacingY * 4), "Default Mini Icon",
               () => window.enableMiniIcon,

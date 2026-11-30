@@ -88,6 +88,17 @@ const phaserConfig = {
     };
   }
 })();
+(() => {
+  const emitterProto = (Phaser.GameObjects.Particles || {}).ParticleEmitter
+    ? Phaser.GameObjects.Particles.ParticleEmitter.prototype
+    : null;
+  if (!emitterProto || typeof emitterProto.emitParticle !== "function") return;
+  const spawn = emitterProto.emitParticle;
+  emitterProto.emitParticle = function (...args) {
+    if (window.enableParticles === false) return undefined;
+    return spawn.apply(this, args);
+  };
+})();
 new Phaser.Game(phaserConfig);
 
 window.clearGameCache = () => {
