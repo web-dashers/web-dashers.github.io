@@ -91,6 +91,10 @@ class StreakManager {
     this._gfx.setBlendMode(this._long ? Phaser.BlendModes.ADD : this._baseBlend);
     this._textureName = window.iconEffectTextureNames("trail", id)[0];
     this._rainbowTextureName = null;
+    // Mega Hack: Rainbow Icon toggle
+    if (window.megaHackSettings && window.megaHackSettings.rainbowIcon) {
+      this._rainbowTextureName = window.iconEffectTextureNames("trail", id)[0];
+    }
     window.loadIconEffectTextures(this._scene, "trail", id);
     this.reset();
   }
@@ -510,7 +514,9 @@ class WaveTrail {
     if (this._pts.length < 2) return;
 
     const solid = window.solidWave === true;
-    if (solid) {
+    if (window.classicWave === true) {
+      this._drawRibbon(this._gfx, this._pts, Math.max(2, Math.round(this._halfW * 0.62)), 0xffffff, 0.9);
+    } else if (solid) {
       this._drawRibbon(this._gfx, this._pts, this._halfW, this._color, 1.0);
     } else {
       this._drawRibbon(this._glowGfx, this._pts, this._glowHalfW, this._glowColor, 0.22);
@@ -658,6 +664,9 @@ class PlayerObject {
     this._deathEffectPlayback = null;
     this._createSprites();
     this._hitboxGraphics = scene.add.graphics().setScrollFactor(0).setDepth(20);
+    this._trajectoryGfx = scene.add.graphics().setDepth(7);
+    this._gameLayer.container.add(this._trajectoryGfx);
+    this._ghostTrailPts = [];
     this._initParticles(scene);
     scene.events.on("shutdown", () => this._cleanupExplosion());
     this.noclipStats = {
@@ -697,15 +706,7 @@ class PlayerObject {
     };
     for (const layer of (this._allLayers || [])) applyLayer(layer);
     if (this._playerSpriteLayer?.sprite && !this._playerSpriteLayer.sprite._customCubeIcon) this._playerSpriteLayer.sprite.setTint(this._primaryColor());
-    if (this._playerGlowLayer?.sprite) {
-        this._playerGlowLayer.sprite.setTint(window.iconGlowColor);
-        if (this._playerSpriteLayer?.sprite._customCubeIcon) {
-            this._playerGlowLayer.sprite.setVisible(
-                !!window.iconGlowEnabled &&
-                this._playerSpriteLayer.sprite.visible
-            );
-        }
-    }
+    if (this._playerGlowLayer?.sprite) this._playerGlowLayer.sprite.setTint(window.iconGlowColor);
     if (this._playerOverlayLayer?.sprite) this._playerOverlayLayer.sprite.setTint(this._secondaryColor());
     if (this._shipSpriteLayer?.sprite) this._shipSpriteLayer.sprite.setTint(this._primaryColor());
     if (this._shipGlowLayer?.sprite) this._shipGlowLayer.sprite.setTint(window.iconGlowColor);
@@ -757,15 +758,10 @@ class PlayerObject {
   _syncOtherDualGravityForBlueBoost() {
     const scene = this._scene;
     if (!scene?._isDual) return;
-    const otherState = this.p === scene._state ? scene._state2 : scene._state;
-    const previousGravity = otherState.gravityFlipped;
     if (this.p === scene._state && typeof scene._syncDualGlobalsFromPrimary === "function") {
       scene._syncDualGlobalsFromPrimary({ forceGravitySync: true });
     } else if (this.p === scene._state2 && typeof scene._syncDualGlobalsFromSecondary === "function") {
       scene._syncDualGlobalsFromSecondary({ forceGravitySync: true });
-    }
-    if (this.p.isBall && otherState.gravityFlipped !== previousGravity) {
-        otherState.yVelocity *= 0.5;
     }
   }
   _markActivatedOrbSprites(gameObj) {
@@ -1494,6 +1490,7 @@ class PlayerObject {
     const spriteY = this._scene;
     const spriteX = b(this.p.y);
     const particleY = centerX;
+    if (window.ensureDecorationTextures) window.ensureDecorationTextures(spriteY);
     this._playerGlowLayer = ds(spriteY, particleY, spriteX, `${window.currentPlayer}_glow_001.png`, 9, false);
     this._playerSpriteLayer = ds(spriteY, particleY, spriteX, `${window.currentPlayer}_001.png`, 10, true);
     this._playerOverlayLayer = ds(spriteY, particleY, spriteX, `${window.currentPlayer}_2_001.png`, 8, true);
@@ -1620,10 +1617,13 @@ class PlayerObject {
       return layer;
     }).filter(Boolean);
 
+    this._decoSprite = spriteY.add.image(particleY, spriteX, "deco_hat").setDepth(12.6).setVisible(false);
+    this._refreshDecoration();
+
     this._allLayers = [...this._playerLayers, ...this._ballLayers, ...this._waveLayers, ...this._shipLayers, ...this._spiderLayers, ...this._robotLayers, ...this._birdLayers, ...this._swingLayers];
     this._applyPlayerTints();
-    if (this._playerGlowLayer) this._playerGlowLayer.sprite.setVisible(!!window.iconGlowEnabled && this._playerSpriteLayer.sprite.visible);    
-
+    if (this._playerGlowLayer) this._playerGlowLayer.sprite.setVisible(!!window.iconGlowEnabled && this._playerSpriteLayer.sprite.visible && !this._playerSpriteLayer.sprite._customCubeIcon);
+    
     this._swingFlames = [];
     if (_textureHasFrameSafe(spriteY, "GJ_GameSheetIcons", "fireBoost_001.png")) {
       for (let i = 0; i < 3; i++) {
@@ -2029,6 +2029,7 @@ class PlayerObject {
     this._hideRobotJumpFlame?.();
     if (this._dashAnimationSprite) this._dashAnimationSprite.setVisible(false);
     if (this._spiderDashEffectSprite) this._spiderDashEffectSprite.setVisible(false);
+    this._decoSprite?.setVisible(false);
     this._particleEmitter?.stop();
     this._particleActive = false;
     this._flyParticleEmitter?.stop();
@@ -2058,7 +2059,7 @@ class PlayerObject {
     const isCustom = this._playerSpriteLayer && this._playerSpriteLayer.sprite._customCubeIcon;
     this._playerSpriteLayer.sprite.setVisible(_0x411813);
     if (this._playerGlowLayer) {
-      this._playerGlowLayer.sprite.setVisible(_0x411813 && this._playerGlowLayer.sprite._glowEnabled);
+      this._playerGlowLayer.sprite.setVisible(isCustom ? false : (_0x411813 && this._playerGlowLayer.sprite._glowEnabled));
     }
     if (this._playerOverlayLayer) {
       this._playerOverlayLayer.sprite.setVisible(isCustom ? false : _0x411813);
@@ -2297,6 +2298,111 @@ class PlayerObject {
     }
     this.setSpiderVisible(true);
   }
+  _refreshDecoration() {
+    if (!this._decoSprite) return;
+    if (window.ensureDecorationTextures) window.ensureDecorationTextures(this._scene);
+    const deco = window.currentDecoration;
+    if (!deco || deco === "none") {
+      this._decoSprite.setVisible(false);
+      return;
+    }
+    const key = "deco_" + deco;
+    if (this._scene?.textures?.exists(key) && this._decoSprite.texture.key !== key) {
+      this._decoSprite.setTexture(key);
+    }
+  }
+  _syncDecoration() {
+    const sprite = this._decoSprite;
+    if (!sprite) return;
+    const deco = window.currentDecoration;
+    if (!deco || deco === "none" || this._hidden || this.p.isDead || this._endAnimating) {
+      sprite.setVisible(false);
+      return;
+    }
+    if (window.ensureDecorationTextures) window.ensureDecorationTextures(this._scene);
+    const key = "deco_" + deco;
+    if (this._scene?.textures?.exists(key) && sprite.texture.key !== key) sprite.setTexture(key);
+    let anchor = this._playerSpriteLayer?.sprite;
+    let offset = 34;
+    if (this.p.isFlying) {
+      anchor = this._shipSpriteLayer?.sprite || anchor;
+      offset = 32;
+    } else if (this.p.isUfo) {
+      anchor = this._birdSpriteLayer?.sprite || anchor;
+      offset = 40;
+    } else if (this.p.isBall) {
+      anchor = this._ballSpriteLayer?.sprite || anchor;
+      offset = 30;
+    } else if (this.p.isWave) {
+      anchor = this._waveSpriteLayer?.sprite || anchor;
+      offset = 24;
+    } else if (this.p.isSpider) {
+      anchor = this._spiderSpriteLayer?.sprite || anchor;
+      offset = 40;
+    } else if (this.p.isRobot) {
+      anchor = this._robotSpriteLayer?.sprite || anchor;
+      offset = 42;
+    } else if (this.p.isSwing) {
+      const swingBase = (this._swingLayers || []).find(layer => layer && layer.kind === "base");
+      anchor = swingBase?.sprite || anchor;
+      offset = 34;
+    }
+    if (anchor && anchor.visible === false) {
+      sprite.setVisible(false);
+      return;
+    }
+    const miniS = this.p.isMini ? 0.6 : 1;
+    const x = anchor ? anchor.x : (Number.isFinite(this._lastScreenX) ? this._lastScreenX : centerX);
+    const y = anchor ? anchor.y : (Number.isFinite(this._lastScreenY) ? this._lastScreenY : b(this.p.y));
+    sprite.setVisible(true);
+    sprite.setRotation(0);
+    sprite.setScale(miniS * 0.46);
+    // Decoration sits ABOVE the player (screen Y grows downward, so we subtract).
+    // The cube gets a small extra gap so the hat/star do not overlap the cube.
+    const _isCube = !this.p.isFlying && !this.p.isUfo && !this.p.isBall && !this.p.isWave &&
+      !this.p.isSpider && !this.p.isRobot && !this.p.isSwing;
+    const _decoGap = _isCube ? 16 : 0;
+    sprite.setPosition(x, y - (offset + _decoGap) * miniS);
+  }
+  _updateMegaHackTrajectory() {
+    const g = this._trajectoryGfx;
+    if (!g) return;
+    g.clear();
+    const scene = this._scene;
+    if (!scene || scene._menuActive || scene._paused || this.p.isDead) {
+      this._ghostTrailPts = [];
+      return;
+    }
+    if (window.ghostTrail) {
+      const pts = this._ghostTrailPts || (this._ghostTrailPts = []);
+      pts.push({ x: scene._playerWorldX, y: b(this.p.y) });
+      if (pts.length > 26) pts.shift();
+      const size = (this.p.isMini ? 15 : 23) * Math.max(0.5, Number(window.iconScale) || 1);
+      for (let i = 0; i < pts.length; i++) {
+        const t = i / pts.length;
+        g.fillStyle(0xffffff, 0.03 + t * 0.22);
+        g.fillRect(pts[i].x - size / 2, pts[i].y - size / 2, size, size);
+      }
+    } else if (this._ghostTrailPts.length) {
+      this._ghostTrailPts.length = 0;
+    }
+    if (!window.showTrajectory) return;
+    if (this.p.isFlying || this.p.isUfo || this.p.isWave || this.p.isSpider) return;
+    const flip = this.p.gravityFlipped ? -1 : 1;
+    const consts = this._gdSpeedConsts();
+    const dt = 1 / 60;
+    let y = this.p.y;
+    let vy = this.p.onGround || this.p.onCeiling ? consts.yStart * flip : this.p.yVelocity;
+    let x = scene._playerWorldX;
+    g.fillStyle(0xffffff, 0.6);
+    for (let i = 0; i < 74; i++) {
+      vy = this._gdTrunc(vy - consts.grav * dt * flip);
+      y += vy * dt;
+      x += playerSpeed * d * dt;
+      if (y < -40 || y > 700) break;
+      if ((i & 1) === 0) g.fillCircle(x, b(y), 2.2);
+    }
+  }
   syncSprites(cameraX, cameraY, _0x3afedf, mirrorOffset) {
     if (this._endAnimating) {
       return;
@@ -2309,6 +2415,7 @@ class PlayerObject {
     this._lastCameraY = cameraY;
     this._lastScreenX = _0x7f0705;
     this._lastScreenY = _0x1a433c;
+    this._updateMegaHackTrajectory();
     this._aboveContainer.x = -cameraX;
     this._aboveContainer.y = cameraY;
 if (this.p.isFlying || this.p.isUfo) {
@@ -2501,6 +2608,7 @@ if (this.p.isFlying || this.p.isUfo) {
     }
     this._syncSwingFlames(_0x7f0705, _0x1a433c, _0x3afedf);
     this._syncShipFire(_0x3afedf);
+    this._syncDecoration();
     this._updateSpiderTeleportEffects(_0x3afedf);
     this._updateParticles(cameraX, cameraY, _0x3afedf);
     
@@ -2575,6 +2683,10 @@ if (this.p.isFlying || this.p.isUfo) {
     }
     this._aboveContainer.x += ox;
     this._aboveContainer.y += oy;
+    if (this._decoSprite?.visible) {
+      this._decoSprite.x += ox;
+      this._decoSprite.y += oy;
+    }
     if (this._dashAnimationSprite?.visible) {
       this._dashAnimationSprite.x += ox;
       this._dashAnimationSprite.y += oy;
@@ -3115,7 +3227,7 @@ if (this.p.isFlying || this.p.isUfo) {
   }
 
   killPlayer() {
-    if (this.p.isDead || this._scene._macroBot?.playing) {
+    if (this.p.isDead || (this._scene._macroBot?.playing && !this._scene._macroBot.clickMode)) {
       return;
     }
     this.p.isDead = true;
@@ -3158,6 +3270,10 @@ if (this.p.isFlying || this.p.isUfo) {
     }
 
     const _0x3f4b84 = this._scene;
+    if (window.noDeathEffect || window.noDeathX) {
+      this._deathEffectPlayback = null;
+      return;
+    }
     const _0x3f0446 = _0x3f4b84._getMirrorXOffset(_0x3f4b84._playerWorldX - _0x3f4b84._cameraX);
     const _0x53ac5b = b(this.p.y) + this._lastCameraY;
     const _0x281e43 = 0.9;
@@ -4465,6 +4581,13 @@ if (this.p.isFlying || this.p.isUfo) {
       this._updateRobotJump(_0x3d1c6f);
     } else if (this.p.isSwing) {
       this._updateSwingJump(_0x3d1c6f);
+    } else if (window.jumpHack && this.p.upKeyDown && !this.p.isJumping && !this.p._spiderOrbInputLocked) {
+      this.p.isJumping = true;
+      this.p.onGround = false;
+      this.p.canJump = false;
+      this.p.yVelocity = this._gdTrunc(this.flipMod() * this._gdSpeedConsts().yStart * (this.p.isMini ? 0.8 : 1));
+      this._applySlopeJumpBoost();
+      this.runRotateAction();
     } else if (this.p.upKeyDown && this.p.canJump && !this.p._spiderOrbInputLocked) {
       this.p.isJumping = true;
       this.p.onGround = false;
@@ -4859,7 +4982,11 @@ if (this.p.isFlying || this.p.isUfo) {
       this._skipSlopeExit = true;
       this._lastCollisionWorldY = targetY;
       this._spawnSpiderTeleportEffects(oldY, targetY);
-      if (!window.noClip) {
+      // Mega Hack: Safe Mode - prevents death when enabled
+      if (window.megaHackSettings && window.megaHackSettings.safeMode && !window.noClip) {
+          this.p.diedThisFrame = true;
+          this.p.noClipDeathSafeMode = true;
+      } else if (!window.noClip) {
           this.killPlayer();
       } else {
           this.p.diedThisFrame = true;
@@ -5308,15 +5435,9 @@ if (this.p.isFlying || this.p.isUfo) {
         const _dx = pieceWidth - gameObj.x;
         const _dy = playersY - gameObj.y;
         _broadPhaseHit = (_dx * _dx + _dy * _dy) <= (gameObj.hitbox_radius + _broadSize) * (gameObj.hitbox_radius + _broadSize);
-      } else if (gameObj.type === hazardType && gameObj.rotationDegrees % 90 !== 0) {
-          const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
-          _broadPhaseHit = this._rotatedRectanglesOverlap(
-              pieceWidth, playersY,
-              _broadSize, _broadSize, playerRotation,
-              gameObj.x, gameObj.y,
-              gameObj.w / 2, gameObj.h / 2,
-              -gameObj.rotationDegrees
-          );
+      } else if (gameObj.type === hazardType && gameObj.rotationDegrees % 360 !== 0) {
+        const playerRotation = this.p.isWave ? 0 : -this._rotation * 180 / Math.PI;
+        _broadPhaseHit = Math.abs(pieceWidth - gameObj.x) < _broadSize + gameObj.w / 2 && Math.abs(playersY - gameObj.y) < _broadSize + gameObj.h / 2 && this._rotatedRectanglesOverlap(pieceWidth, playersY, _broadSize, _broadSize, playerRotation, gameObj.x, gameObj.y, gameObj.w / 2, gameObj.h / 2, -gameObj.rotationDegrees);
       } else {
         _broadPhaseHit = !(pieceWidth + _broadSize <= rotatedLeft) && !(pieceWidth - _broadSize >= rotatedRight) && !(playersY + _broadSize <= rotatedTop) && !(playersY - _broadSize >= rotatedBottom);
       }
@@ -6476,6 +6597,7 @@ if (this.p.isFlying || this.p.isUfo) {
   }
   playEndAnimation(_0x24408e, _0x281588, _0x54bbf4) {
     this._shipFireSprite?.setVisible(false);
+    this._decoSprite?.setVisible(false);
     this._endAnimating = true;
     this._hitboxTrail = [];
     this._hitboxGraphics.clear();
@@ -6623,6 +6745,8 @@ if (this.p.isFlying || this.p.isUfo) {
     this._iconEffectBoostTrail = false;
     this._shipFireSprite?.setVisible(false);
     this._cleanupExplosion();
+    this._decoSprite?.setVisible(false);
+    this._refreshDecoration?.();
     this._endAnimating = false;
     this._lastLandObject = null;
     this._lastXOffset = 0;

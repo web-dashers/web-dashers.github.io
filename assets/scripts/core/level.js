@@ -933,6 +933,9 @@ window.LevelObject = class LevelObject {
     this._pulseTriggerIdx = 0;
     this._activePulses = [];
     this._spawnTriggers = [];
+    this._randomTriggers = [];
+    this._randomTriggerIdx = 0;
+    this._randomTriggersSorted = true;
     this._spawnTriggerIdx = 0;
     this._activeSpawnDelays = [];
     this._colorChannelSprites = {};
@@ -2755,6 +2758,37 @@ window.LevelObject = class LevelObject {
       });
     }
 
+    if (levelObj.id === 1912 || levelObj.id === 2068) {
+      const _raw = levelObj._raw || {};
+      const rnd = {
+        ...triggerBase,
+        x: levelObj.x * 2,
+        y: levelObj.y * 2,
+        kind: levelObj.id === 1912 ? "random" : "advanced",
+        touchTriggered: String(_raw[11] ?? _raw["11"] ?? "0") === "1",
+        options: []
+      };
+      if (rnd.kind === "random") {
+        const g1 = parseInt(_raw[51] ?? 0, 10) || 0;
+        const g2 = parseInt(_raw[71] ?? 0, 10) || 0;
+        let chance = parseFloat(_raw[10] ?? 50);
+        if (!Number.isFinite(chance)) chance = 50;
+        if (chance <= 1) chance *= 100;
+        chance = Math.min(100, Math.max(0, chance));
+        rnd.options.push({ group: g1, weight: chance });
+        rnd.options.push({ group: g2, weight: 100 - chance });
+      } else {
+        const parts = String(_raw[152] ?? "").split(/[.,]/).map(v => parseFloat(v.trim()));
+        for (let k = 0; k + 1 < parts.length; k += 2) {
+          const g = Math.round(parts[k]);
+          const w = parts[k + 1];
+          if (Number.isFinite(g) && Number.isFinite(w) && w > 0) rnd.options.push({ group: Math.max(0, g), weight: w });
+        }
+      }
+      this._randomTriggers.push(rnd);
+      this._randomTriggersSorted = false;
+    }
+
     if (levelObj.id === 1616) {
       const _raw = levelObj._raw;
       this._stopTriggers.push({
@@ -3083,8 +3117,10 @@ window.LevelObject = class LevelObject {
         if (spr._eeBaseBlend === undefined) spr._eeBaseBlend = spr.blendMode;
         if (spr._eeLayerBase === undefined) spr._eeLayerBase = depthBase[zLayer] !== undefined ? depthBase[zLayer] : 0;
         if ((this._channelBlending && this._channelBlending[ch]) || (ch >= 1005 && ch <= 1007)) {
-          spr.setBlendMode(window.S ?? S);
-          spr._eeChannelAdditive = true;
+          if (!spr._eeSlopeFill) {
+            spr.setBlendMode(window.S ?? S);
+            spr._eeChannelAdditive = true;
+          }
         }
         if (forceParentColor && spr._SawColor === undefined) {
           spr._SawColor = ch;
@@ -3156,6 +3192,9 @@ window.LevelObject = class LevelObject {
       sprite._eeWorldX = worldX;
       sprite._eeBaseY = baseY;
       sprite._eeZDepth = objZDepth;
+      // 1758/1759 are decorative slope outlines whose gradient fill must sit
+      // above the square block borders to keep the silhouette triangular.
+      if (objectId === 1758 || objectId === 1759) sprite._eeSlopeBoost = true;
       sprite._eeOrigAlpha = objectDef?.alpha ?? 1;
       if (sprite._eeOrigAlpha !== 1) sprite.setAlpha(sprite._eeOrigAlpha);
       if (objectDef?.type === dBlockType || LETTER_BLOCK_IDS.has(parseInt(levelObj.id, 10))) {
@@ -3364,7 +3403,12 @@ window.LevelObject = class LevelObject {
 
         const childWorldX = worldX + childDx;
         const childBaseY = baseY + childDy;
-        const childSprite = addImageToScene(scene, spriteWorldX + childDx, baseY + childDy, childDef.frame);
+        let childFrameName = childDef.frame;
+        const isSlopeFill = childDef.frame === "d_gradient_01_001.png" && (objectId === 1758 || objectId === 1759);
+        if (isSlopeFill) {
+          childFrameName = objectId === 1759 ? "gd_slope_fill_2" : "gd_slope_fill_1";
+        }
+        const childSprite = addImageToScene(scene, spriteWorldX + childDx, baseY + childDy, childFrameName);
 
         if (childSprite) {
           const flipX = !!levelObj.flipX;
@@ -3394,7 +3438,7 @@ window.LevelObject = class LevelObject {
               ? (childDef.can_color ?? objectDef.can_color)
               : childDef.can_color
           };
-           this._applyVisualProps(scene, childSprite, childDef.frame, childObjectData, childVisualDef);
+           this._applyVisualProps(scene, childSprite, childFrameName, childObjectData, childVisualDef);
            childSprite._cantColor = childDef.Cant_Color === true;
           registerAnimatedSprite(childSprite, childDef);
           if (childDef.can_color === true) childSprite._canColor = true;
@@ -3442,6 +3486,14 @@ window.LevelObject = class LevelObject {
           childSprite._eeBaseY = childBaseY;
           const guidelayer = childDef.portalGuide ? 0 : ((childDef.z !== undefined ? childDef.z : -1));
           childSprite._eeZDepth = objZDepth + Math.max(-10, Math.min(10, guidelayer)) * 0.0008;
+          if (isSlopeFill) {
+            // Draw the triangular fill on top of the block borders, with a
+            // solid (non-additive) blend so it reads as a clean slope.
+            childSprite._eeSlopeFill = true;
+            childSprite._eeBehindParent = false;
+            childSprite._eeChannelAdditive = false;
+            childSprite.setBlendMode(0);
+          }
           childSprite._eeOrigAlpha = objectDef?.alpha ?? 1;
           if (childSprite._eeOrigAlpha !== 1) childSprite.setAlpha(childSprite._eeOrigAlpha);
           if (isSawObjectId) {
@@ -3945,6 +3997,7 @@ window.LevelObject = class LevelObject {
 }
 
   _spawnLevelObjects(_0x35f1ae) {
+    if (window.ensureSlopeFillTextures) window.ensureSlopeFillTextures(this._scene);
     const unknownObjectIds = new Set();
     this._invisibleBlockEntries.length = 0;
     this._activeInvisibleBlocks.clear();
@@ -4244,6 +4297,9 @@ window.LevelObject = class LevelObject {
   }
   _spriteDepth(spr) {
     const z = spr._eeZDepth;
+    // Triangular slope fills/outlines bypass the additive channel depth
+    // compression so they render above the square block border sprites.
+    if (spr._eeSlopeFill || spr._eeSlopeBoost) return z;
     if (!spr._eeChannelAdditive || spr._eeLayerBase === undefined) return z;
     const base = spr._eeLayerBase;
     return base - 0.5 + (z - base) * 0.24;
@@ -4258,6 +4314,7 @@ window.LevelObject = class LevelObject {
     const add = window.S ?? S;
     for (const spr of sprites) {
       if (!spr || !spr.scene) continue;
+      if (spr._eeSlopeFill) continue;
       spr._eeChannelAdditive = on;
       spr.setBlendMode(on ? add : (spr._eeBaseBlend ?? 0));
       if (spr._eeZDepth !== undefined) spr.depth = this._spriteDepth(spr);
@@ -4428,7 +4485,9 @@ window.LevelObject = class LevelObject {
   updateVisibility(_0xa5f1e1) {
     this.updateTriggerEditorVisuals();
     this._cullEmitters(_0xa5f1e1);
-    if (window.enableLDM) {
+    if (!window.enableLDM) this._ldmSwept = false;
+    if (window.enableLDM && !this._ldmSwept) {
+      this._ldmSwept = true;
       try {
         if (this._endPortalEmitter && typeof this._endPortalEmitter.stop === 'function') {
           this._endPortalEmitter.stop();
@@ -5076,6 +5135,7 @@ window.LevelObject = class LevelObject {
 
   _startPulseTrigger(trig) {
     if (window.enableLDM) return;
+    if (window.noPulse) return;
     if (!trig || !this._isTriggerSaveObjectLive(trig.uid)) return;
     const pulseCm = this._scene && this._scene._colorManager;
     if (trig.targetType === 0 && trig.targetChannel > 0 && pulseCm && typeof pulseCm.startPulse === "function") {
@@ -5105,7 +5165,38 @@ window.LevelObject = class LevelObject {
     });
   }
 
+  _executeRandomTrigger(trig) {
+    if (!trig || !Array.isArray(trig.options) || !trig.options.length) return;
+    if (!this._isTriggerSaveObjectLive(trig.uid)) return;
+    let total = 0;
+    for (const o of trig.options) total += o.weight;
+    if (!(total > 0)) return;
+    let roll = Math.random() * total;
+    let picked = trig.options[trig.options.length - 1];
+    for (const o of trig.options) {
+      if (roll < o.weight) { picked = o; break; }
+      roll -= o.weight;
+    }
+    if (window.debugRandom) console.log("[random]", trig.kind, "->", picked ? picked.group : null, trig.options);
+    if (!picked || !(picked.group > 0)) return;
+    this._activeSpawnDelays.push({ targetGroup: picked.group, delay: 0, elapsed: 0, loose: true });
+  }
+
+  checkRandomTriggers(playerX) {
+    if (!this._randomTriggersSorted) {
+      this._randomTriggers.sort((a, b) => a.x - b.x);
+      this._randomTriggersSorted = true;
+    }
+    while (this._randomTriggerIdx < this._randomTriggers.length) {
+      const trig = this._randomTriggers[this._randomTriggerIdx];
+      if (trig.x > playerX) break;
+      if (!trig.spawnTriggered && !trig.touchTriggered && !this._isTriggerToggledOff(trig)) this._executeRandomTrigger(trig);
+      this._randomTriggerIdx++;
+    }
+  }
+
   checkSpawnTriggers(playerX) {
+    this.checkRandomTriggers(playerX);
     while (this._spawnTriggerIdx < this._spawnTriggers.length) {
       const trig = this._spawnTriggers[this._spawnTriggerIdx];
       if (trig.x > playerX) break;
@@ -5114,12 +5205,12 @@ window.LevelObject = class LevelObject {
     }
   }
 
-  _activateSpawnedGroup(groupId, colorManager) {
+  _activateSpawnedGroup(groupId, colorManager, loose = false) {
     const targetGroup = parseInt(groupId ?? 0, 10);
     if (!Number.isFinite(targetGroup) || targetGroup <= 0) return;
 
     const spawnMatches = (list) => (Array.isArray(list) ? list : [])
-      .filter(trig => trig && trig.spawnTriggered && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
+      .filter(trig => trig && (loose || trig.spawnTriggered) && this._triggerHasGroup(trig, targetGroup) && !this._isTriggerToggledOff(trig) && this._isTriggerSaveObjectLive(trig.uid));
 
     for (const trig of spawnMatches(this._colorTriggers)) {
       if (colorManager && typeof colorManager.triggerColor === "function") {
@@ -5144,6 +5235,7 @@ window.LevelObject = class LevelObject {
     for (const trig of spawnMatches(this._pulseTriggers)) this._startPulseTrigger(trig);
     for (const trig of spawnMatches(this._timeWarpTriggers)) this._executeTimeWarpTrigger(trig);
     for (const trig of spawnMatches(this._spawnTriggers)) this._queueSpawnTrigger(trig);
+    for (const trig of spawnMatches(this._randomTriggers)) this._executeRandomTrigger(trig);
     for (const trig of spawnMatches(this._onDeathTriggers)) this._armOnDeathTrigger(trig);
     for (const trig of spawnMatches(this._touchTriggers)) this._armTouchTrigger(trig);
     for (const trig of spawnMatches(this._pickupTriggers)) this._executePickupTrigger(trig, colorManager);
@@ -5159,6 +5251,16 @@ window.LevelObject = class LevelObject {
 
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
+
+    for (const trig of this._randomTriggers) {
+      if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      const uid = "r" + (trig.uid ?? `${trig.x},${trig.y}`);
+      if (this._touchSpawnTriggerActivated.has(uid)) continue;
+      if (Math.abs(px - trig.x) <= halfHitbox && Math.abs(py - (trig.y ?? 0)) <= halfHitbox) {
+        this._touchSpawnTriggerActivated.add(uid);
+        this._executeRandomTrigger(trig);
+      }
+    }
 
     for (const trig of this._spawnTriggers) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
@@ -5179,7 +5281,7 @@ window.LevelObject = class LevelObject {
       item.elapsed += dt;
       if (item.elapsed >= item.delay) {
         this._activeSpawnDelays.splice(i, 1);
-        this._activateSpawnedGroup(item.targetGroup, colorManager);
+        this._activateSpawnedGroup(item.targetGroup, colorManager, !!item.loose);
       } else {
         i++;
       }
@@ -5197,6 +5299,7 @@ window.LevelObject = class LevelObject {
 
   resetSpawnTriggers() {
     this._spawnTriggerIdx = 0;
+    this._randomTriggerIdx = 0;
     this._activeSpawnDelays = [];
     this._touchSpawnTriggerActivated = new Set();
   }
@@ -5768,6 +5871,12 @@ window.LevelObject = class LevelObject {
   applyShakeToOffsets(nowMs) {
     const s = this._shakeState;
     if (!s) return;
+    if (window.enableLDM || window.noShake) {
+      this._shakeState = null;
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+      return;
+    }
     if (s.tickBased) nowMs = (this._scene?._physicsTick || 0) * u * 1000;
     if (nowMs > s.endTime) {
       this._shakeState = null;

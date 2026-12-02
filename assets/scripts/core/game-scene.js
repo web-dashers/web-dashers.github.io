@@ -223,6 +223,16 @@ class MacroBot {
     this.cursor = 0;
     this.frames = [];
     this.currentFrameState = null;
+    this.clicks = [];
+    this.clickMode = false;
+    this.interactive = false;
+    this._userClicks = [];
+    this._userOpen = null;
+    this._userHeld = false;
+    this._macroHeld = false;
+    this._clickEvents = [];
+    this._clickCursor = 0;
+    this._openClick = null;
     this.meta = {
       author: "Web Dashers",
       level: "",
@@ -335,6 +345,85 @@ class MacroBot {
     }
   }
 
+  /* ---------- macros por clicks ---------- */
+  setClickData(d) {
+    this.clicks = (d.clicks || []).filter(c => c.up != null).map(c => ({ down: c.down, up: c.up }));
+    this.frames = [];
+    this.clickMode = true;
+    this.meta = { ...this.meta, name: d.name, level: d.levelId || "", levelName: d.levelName || "", type: "clicks" };
+  }
+  startClickRecording(meta = {}) {
+    this.resetAll();
+    this.meta = { ...this.meta, ...meta, type: "clicks", version: 2 };
+    this.clickMode = true;
+    this.recording = true;
+  }
+  recordClickDown(frame) {
+    if (!this.recording || !this.clickMode || this._openClick) return;
+    const c = { down: frame, up: null };
+    this.clicks.push(c);
+    this._openClick = c;
+  }
+  recordClickUp(frame) {
+    if (!this.recording || !this.clickMode || !this._openClick) return;
+    this._openClick.up = Math.max(frame, this._openClick.down + 1);
+    this._openClick = null;
+  }
+  _buildClickEvents() {
+    const ev = [];
+    const list = this.clicks.filter(c => c.up != null).slice().sort((a, b) => a.down - b.down);
+    for (const c of list) {
+      ev.push({ frame: c.down, down: true });
+      ev.push({ frame: c.up, down: false });
+    }
+    this._clickEvents = ev;
+    this._clickCursor = 0;
+  }
+  userPress(frame) {
+    if (this._userHeld) return false;
+    this._userHeld = true;
+    this._userOpen = { down: frame, up: null };
+    this._userClicks.push(this._userOpen);
+    return !this._macroHeld;
+  }
+  userRelease(frame) {
+    if (!this._userHeld) return false;
+    this._userHeld = false;
+    if (this._userOpen) this._userOpen.up = Math.max(frame, this._userOpen.down + 1);
+    this._userOpen = null;
+    return !this._macroHeld;
+  }
+  finishInteractive() {
+    const frame = this.scene?._physicsFrame || 0;
+    if (this._userOpen) { this._userOpen.up = Math.max(frame, this._userOpen.down + 1); this._userOpen = null; }
+    const all = [...this.clicks, ...this._userClicks]
+      .filter(c => c.up != null)
+      .map(c => ({ down: c.down, up: c.up }))
+      .sort((a, b) => a.down - b.down || a.up - b.up);
+    const out = [];
+    for (const c of all) {
+      const last = out[out.length - 1];
+      if (last && c.down <= last.up) last.up = Math.max(last.up, c.up);
+      else out.push(c);
+    }
+    return out;
+  }
+  _fireClick(down) {
+    if (this.interactive) {
+      this._macroHeld = down;
+      if (this._userHeld) return;
+    }
+    const sc = this.scene;
+    sc._botInput = true;
+    try { down ? sc._pushButton() : sc._releaseButton(); } finally { sc._botInput = false; }
+  }
+  _stepClicks(frame) {
+    const ev = this._clickEvents;
+    while (this._clickCursor < ev.length && ev[this._clickCursor].frame <= frame) {
+      this._fireClick(ev[this._clickCursor++].down);
+    }
+  }
+
   startRecording(meta = {}) {
     this.resetAll();
     this.recording = true;
@@ -346,18 +435,23 @@ class MacroBot {
   }
 
   stopRecording() {
+    if (this.clickMode && this._openClick) {
+      this._openClick.up = Math.max(this.scene._physicsFrame || 0, this._openClick.down + 1);
+      this._openClick = null;
+    }
     this.recording = false;
     return this.exportObject();
   }
 
   clearRecording() {
+    if (this.clickMode) { this.clicks = []; this._openClick = null; }
     this.frames = [];
     this.cursor = 0;
     this.currentFrameState = null;
   }
 
   recordFrame(currentFrame) {
-    if (!this.recording) return;
+    if (!this.recording || this.clickMode) return;
     const frameState = this._captureFrame(currentFrame);
     const last = this.frames[this.frames.length - 1];
     if (last && last.frame === currentFrame) {
@@ -368,17 +462,41 @@ class MacroBot {
   }
 
   rollbackRecording(currentFrame) {
+    if (this.clickMode) {
+      this.clicks = this.clicks.filter(c => c.down <= currentFrame);
+      if (this._openClick && !this.clicks.includes(this._openClick)) this._openClick = null;
+      return;
+    }
     this.frames = this.frames.filter(frame => (frame.frame ?? 0) <= currentFrame);
     this.cursor = 0;
     this.currentFrameState = null;
   }
 
   clearPlayback() {
+    this._userClicks = [];
+    this._userOpen = null;
+    this._userHeld = false;
+    this._macroHeld = false;
+    this._clickCursor = 0;
     this.cursor = 0;
     this.currentFrameState = null;
   }
 
   rollbackPlayback(currentFrame) {
+    if (this.clickMode) {
+      const ev = this._clickEvents || [];
+      this._userClicks = this._userClicks.filter(c => c.down <= currentFrame);
+      this._userOpen = null;
+      this._userHeld = false;
+      this._macroHeld = false;
+      this._clickCursor = 0;
+      let held = false;
+      while (this._clickCursor < ev.length && ev[this._clickCursor].frame <= currentFrame) {
+        held = ev[this._clickCursor++].down;
+      }
+      this._fireClick(held);
+      return;
+    }
     if (!this.frames.length) return;
     this.cursor = 0;
     this.currentFrameState = null;
@@ -392,11 +510,23 @@ class MacroBot {
     if (frameState) this._applyFrame(frameState);
   }
 
-  startPlayback(macroData) {
+  startPlayback(macroData, interactiveMode = false) {
     const macro = typeof macroData === "string" ? JSON.parse(macroData) : macroData;
+    const interactive = !!interactiveMode;
+    const isClicks = interactive || (Array.isArray(macro?.clicks) && macro.clicks.length > 0 && !(macro.frames && macro.frames.length));
 
     this.resetAll();
     this.playing = true;
+
+    if (isClicks) {
+      this.clickMode = true;
+      this.interactive = interactive;
+      macro.clicks = macro.clicks || [];
+      this.clicks = macro.clicks.map(c => ({ down: c.down, up: c.up }));
+      this.meta = { ...this.meta, ...(macro.meta || {}), type: "clicks" };
+      this._buildClickEvents();
+      return;
+    }
 
     this.meta = {
       ...this.meta,
@@ -415,12 +545,16 @@ class MacroBot {
   }
 
   stopPlayback() {
+    const wasClick = this.playing && this.clickMode;
     this.playing = false;
+    this._clickCursor = 0;
+    if (wasClick) this._fireClick(false);
     this.cursor = 0;
     this.currentFrameState = null;
   }
 
   step(currentFrame) {
+    if (this.playing && this.clickMode) { this._stepClicks(currentFrame); return; }
     if (!this.playing || !this.frames.length) return;
 
     while (
@@ -446,10 +580,12 @@ class MacroBot {
   }
 
   exportObject() {
-    return {
+    const out = {
       meta: this.meta,
       frames: this.frames.slice()
     };
+    if (this.clickMode || this.clicks.length) out.clicks = this.clicks.filter(c => c.up != null).map(c => ({ down: c.down, up: c.up }));
+    return out;
   }
 
   exportString(pretty = false) {
@@ -699,7 +835,7 @@ class GameScene extends UIScene {
         const isPracticeMode = this._practicedMode.togglePracticeMode();
         if (this._checkpointBtnContainer) {
           this._checkpointBtnContainer.setVisible(isPracticeMode);
-          this._checkpointBtnContainer.setAlpha(window.hidePracticeUI ? 0 : 1);
+          this._checkpointBtnContainer.setAlpha(window.hidePracticeUI ? 0.001 : 1);
         }
         if (this._practiceModeBarContainer) {
           this._practiceModeBarContainer.setVisible(isPracticeMode);
@@ -747,6 +883,7 @@ class GameScene extends UIScene {
     this._pauseContainer = null;
     this._sfxVolume = localStorage.getItem("userSfxVol") ?? 1;
     this._initMacroBot();
+    window.ClickMacroEditor?.onSceneCreate(this);
     this.input.on("pointerdown", () => {
       if (!this._menuActive && !this._paused && !this._levelSelectOverlay && !this._levelWon && !window.isEditor) {
         this._pushButton();
@@ -897,7 +1034,7 @@ class GameScene extends UIScene {
     const seenUpdateVersion = localStorage.getItem("gd_yayy_update_notice_version");
     if (seenUpdateVersion !== updateNoticeVersion) {
       localStorage.setItem("gd_yayy_update_notice_version", updateNoticeVersion);
-      const updateNotice = this.add.bitmapText(screenWidth / 2, -40, "goldFont", "yayy update", 42)
+      const updateNotice = this.add.bitmapText(screenWidth / 2, -40, "goldFont", "geometryMC update", 42)
          .setOrigin(0.5)
           .setScrollFactor(0)
           .setDepth(1100);
@@ -999,7 +1136,7 @@ class GameScene extends UIScene {
         this._audio.resumeMusic();
         this._audio._ensureCorrectMusicMode();
         if (this._checkpointBtnContainer) {
-        this._checkpointBtnContainer.setAlpha(window.hidePracticeUI ? 0 : 1);
+        this._checkpointBtnContainer.setAlpha(window.hidePracticeUI ? 0.001 : 1);
       }
     }
 
@@ -1099,7 +1236,6 @@ class GameScene extends UIScene {
         respawnDelay: window.respawnDelay,
         showGlow: window.showGlow,
         showEditorGlow: window.showEditorGlow,
-        enableParticles: window.enableParticles,
         useDirectInternet: !!window.useDirectInternet,
         enablePortalGuide: window.enablePortalGuide,
         enableOrbGuide: window.enableOrbGuide,
@@ -1138,7 +1274,6 @@ class GameScene extends UIScene {
         practiceMusicSync: false,
         showGlow: true,
         showEditorGlow: false,
-        enableParticles: true,
         useDirectInternet: true,
         enablePortalGuide: true,
         enableOrbGuide: false,
@@ -1172,7 +1307,6 @@ class GameScene extends UIScene {
     window.practiceMusicSync = !!data.practiceMusicSync;
     window.showGlow = data.showGlow;
     window.showEditorGlow = data.showEditorGlow;
-    window.enableParticles = data.enableParticles !== false;
     window.createObjectIds = data.createObjectIds;
     window.showObjectIds = data.showObjectIds;
     window.enablePortalGuide = data.enablePortalGuide;
@@ -1183,10 +1317,12 @@ class GameScene extends UIScene {
     window.useDirectInternet = !!data.useDirectInternet;
     localStorage.setItem("gd_useDirectInternet", String(!!window.useDirectInternet));
     window.enableLDM = !!data.enableLDM;
+    // Re-apply Mega Hack values last so its saved flags win over legacy settings.
+    try { window.MegaHack?.applyAll?.(true); } catch (e) {}
   }
   _loadKeybinds() {
     const defaults = {
-      jump: ["Space", "KeyG", "KeyL", "KeyW"],
+      jump: ["Space", "KeyG", "KeyW"],
       jump2: ["ArrowUp", "KeyH"],
       pause: [],
       restart: ["KeyR"],
@@ -1225,6 +1361,14 @@ class GameScene extends UIScene {
         this._saveKeybinds();
       }
     } catch (e) {}
+    // Mega Hack: the menu key must never trigger a game action (e.g. L jumping)
+    if (typeof window.getMegaHackKeyCode === "function") window.hackKeyCode = window.getMegaHackKeyCode();
+    const _hackCode = window.hackKeyCode || "KeyL";
+    for (const _id in window.keybinds) {
+      if (Array.isArray(window.keybinds[_id])) {
+        window.keybinds[_id] = window.keybinds[_id].filter((c) => c !== _hackCode);
+      }
+    }
   }
   _saveKeybinds() {
     localStorage.setItem("gd_keybinds", JSON.stringify(window.keybinds));
@@ -1457,9 +1601,10 @@ class GameScene extends UIScene {
     this._level.checkToggleTriggers?.(0);
   }
   _pushButton(ignoreMacro = false) {
+    this._recordCpsClick?.();
     const objectsUnderPointer = this.input.manager.hitTest(
       this.input.activePointer,
-      this._startPosGui.list,
+      [...this._startPosGui.list, ...this._practiceBtnHitList()],
       this.cameras.main
     );
     const isOverUI = objectsUnderPointer.length > 0;
@@ -1474,7 +1619,14 @@ class GameScene extends UIScene {
       return;
     }
 
+    const _bot = this._macroBot;
+    if (_bot?.playing && _bot.clickMode && !this._botInput) {
+      if (!_bot.interactive) return;
+      if (!_bot.userPress(this._macroInputFrame())) return;
+    }
+
     if (!this._slideIn && !this._state.isDead && !cancelInput) {
+      if (_bot?.recording && _bot.clickMode && !this._levelWon) _bot.recordClickDown(this._macroInputFrame());
       this._state.upKeyDown = true;
       this._state.upKeyPressed = true;
       this._state.queuedHold = true;
@@ -1543,7 +1695,80 @@ class GameScene extends UIScene {
     if (ev.touches) return ev.touches.length > 0;
     return false;
   }
+  _practiceBtnHitList() {
+    return (this._checkpointBtnContainer && this._checkpointBtnContainer.visible && this._practicedMode && this._practicedMode.practiceMode)
+      ? [this._checkpointBtn, this._clearCheckpointBtn] : [];
+  }
+  _macroInputFrame() {
+    return this._inJumpInput ? this._physicsFrame : this._physicsFrame + 1;
+  }
+  _clickMacroLoadLevel(entry, action, snap) {
+    if (snap && snap.online) {
+      window._pendingMacroAction = action;
+      window.currentlevel = [...snap.currentlevel];
+      window._onlineLevelId = snap.onlineLevelId;
+      window._onlineLevelString = snap.onlineLevelString;
+      window._onlineLevelName = snap.onlineLevelName;
+      window._onlineSongOffset = snap.onlineSongOffset;
+      window._onlineSongBuffer = snap.onlineSongBuffer;
+      window._onlineSongKey = snap.onlineSongKey;
+      if (this._levelSelectOverlay) this._closeLevelSelect(true);
+      try { this._audio.stopMusic(); } catch (_) {}
+      this.input.enabled = true;
+      window.isEditor = false;
+      try { this._resumeGame(); } catch (_) {}
+      this.game.registry.set("autoStartGame", true);
+      this.scene.restart();
+      return;
+    }
+    window._pendingMacroAction = action;
+    window.currentlevel = [...entry];
+    const lvl = window.currentlevel;
+    const levelFileName = lvl[2];
+    const songFileName = lvl[4] ? lvl[4] : lvl[1].replaceAll(" ", "");
+    if (this._levelSelectOverlay) this._closeLevelSelect(true);
+    this.load.text(levelFileName, "assets/levels/" + levelFileName.split("_")[1] + ".txt");
+    this.load.audio(lvl[0], "assets/sound/music/" + songFileName + ".mp3");
+    this.load.once("complete", () => {
+      try { this._audio.stopMusic(); } catch (_) {}
+      this.input.enabled = true;
+      window.isEditor = false;
+      try { this._resumeGame(); } catch (_) {}
+      this.game.registry.set("autoStartGame", true);
+      this.scene.restart();
+    });
+    this.load.start();
+  }
+  _autoPerfTick(dt) {
+    if (!window.autoLowDetail || window.enableLDM || window.isEditor || this._menuActive || this._paused || this._levelWon || this._state?.isDead || dt > 500) {
+      this._apAcc = 0; this._apFrames = 0;
+      if (window.enableLDM || !window.autoLowDetail) this._apBad = 0;
+      return;
+    }
+    this._apAcc = (this._apAcc || 0) + dt;
+    this._apFrames = (this._apFrames || 0) + 1;
+    if (this._apAcc < 2000) return;
+    const fps = this._apFrames * 1000 / this._apAcc;
+    this._apAcc = 0; this._apFrames = 0;
+    this._apBad = fps < 40 ? (this._apBad || 0) + 1 : 0;
+    if (this._apBad < 2) return;
+    this._apBad = 0;
+    window.enableLDM = true;
+    try { this._saveSettings?.(); } catch (e) {}
+    try { this._level?._updateGlowVisibility?.(); } catch (e) {}
+    const t = document.createElement("div");
+    t.textContent = "FPS bajos: Low Detail Mode activado automaticamente";
+    t.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;padding:8px 14px;border-radius:8px;font:14px Arial;z-index:100001";
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
   _releaseButton(ignoreMacro = false) {
+    const _bot = this._macroBot;
+    if (_bot?.playing && _bot.clickMode && !this._botInput) {
+      if (!_bot.interactive) return;
+      if (!_bot.userRelease(this._macroInputFrame())) return;
+    }
+    if (_bot?.recording && _bot.clickMode) _bot.recordClickUp(this._macroInputFrame());
     this._state._spiderOrbInputLocked = false;
     this._state2._spiderOrbInputLocked = false;
     this._state.robotTouchedPad = true;
@@ -1600,6 +1825,8 @@ class GameScene extends UIScene {
 
         const macroData = await this._macroBot.importFile(file);
         this._macroBot.frames = Array.isArray(macroData.frames) ? macroData.frames.slice() : [];
+        this._macroBot.clicks = Array.isArray(macroData.clicks) ? macroData.clicks.map(c => ({ down: c.down, up: c.up })) : [];
+        this._macroBot.clickMode = this._macroBot.clicks.length > 0 && !this._macroBot.frames.length;
         const fallback = file.name.replace(/\.[^/.]+$/, "");
         const macroName = macroData.meta?.name || fallback;
 
@@ -1608,6 +1835,12 @@ class GameScene extends UIScene {
 
         this._macroName = macroName;
         this._macroLoaded = true;
+        if (this._macroBot.clickMode) {
+          if (macroData.meta?.level) this._macroBot.meta.level = macroData.meta.level;
+          window.ClickMacroEditor?.adoptFromBot(this);
+        } else {
+          window._clickMacroSession = null;
+        }
       } catch (err) {
         alert("Failed to import: " + err.message);
       }
@@ -2289,8 +2522,20 @@ class GameScene extends UIScene {
         return;
     }
 
+    if (this._level && !this._megaHackVisualsApplied) {
+      this._megaHackVisualsApplied = true;
+      this._applyMegaHackVisuals();
+    }
+    if (window.autoPractice && this._practicedMode && !this._practicedMode.practiceMode && !this._levelWon) {
+      this._practicedMode.practiceMode = true;
+      if (this._checkpointBtnContainer) this._checkpointBtnContainer.setVisible(true);
+    }
     let rawPercent = (this._playerWorldX / this._level.endXPos) * 100;
     rawPercent = Math.min(100, Math.max(0, rawPercent));
+    if (window.autoKillPercent > 0 && rawPercent >= window.autoKillPercent &&
+        !this._state.isDead && !this._levelWon && this._player) {
+      this._player.killPlayer();
+    }
      const shownPercent = this._levelWon ? (this._interpolatedPercent || 0) : rawPercent;
       if (window.percentageDecimals) {
         const key = 1e9 + Math.round(shownPercent * 100);
@@ -2327,22 +2572,37 @@ class GameScene extends UIScene {
     } else if (!this._labelTextCurrent(this._cpsIndicator, 0)) {
       this._setLabelText(this._cpsIndicator, 0, "0 CPS");
     }
-    if (this._state.upKeyDown && !this._levelWon && !this._state.isDead){
-      if (this._cpsIndicator.tint !== 0x00ff00) {
-        this._cpsIndicator.setTint(0x00ff00);
-        if (!this._clickHistory) this._clickHistory = [];
-        this._clickHistory.push(this.time.now);
-      }
-    } else{
-      this._cpsIndicator.setTint(0xffffff);
-    }
+    const _cpsNow = this.time.now;
+    const _lastClickAt = this._clickHistory && this._clickHistory.length
+      ? this._clickHistory[this._clickHistory.length - 1] : 0;
+    this._cpsIndicator.setTint(_cpsNow - _lastClickAt <= 90 ? 0x00ff00 : 0xffffff);
     this._cpsIndicator.setPosition(10, 10 + (window.noClip * 20) + (window.noClip && window.noClipAccuracy * 40));
+
+    if (this._cheatIndicator) {
+      this._cheatIndicator.setVisible(!!window.cheatIndicator && !this._menuActive && !!window.megaHackCheatsActive?.());
+    }
+    if (this._statsClockLabel) {
+      this._statsClockLabel.setVisible(!!window.showStatsClock && !this._menuActive);
+      if (window.showStatsClock) {
+        const totalSeconds = Math.floor(this._playTime || 0);
+        const mins = Math.floor(totalSeconds / 60);
+        const secs = String(totalSeconds % 60).padStart(2, "0");
+        const jumps = this._levelJumps || 0;
+        this._setLabelText(
+          this._statsClockLabel,
+          `${this._attempts}|${jumps}|${mins}:${secs}`,
+          `Attempt ${this._attempts}  Jumps ${jumps}  ${mins}:${secs}`
+        );
+      }
+    }
 
     this._bottedIndicator.setVisible(this._macroBot?.playing && !this._menuActive && !this._paused && !this._levelWon);
     this._bottedIndicator.setPosition(10, 10 + (window.noClip * 20) + (window.noClip && window.noClipAccuracy * 40) + (window.showCPS * 20));
     if (this._macroBtn){
       this._macroBtn.setVisible(window.macroBot);
     }
+    window.ClickMacroEditor?.tick(this);
+    this._autoPerfTick(deltaTime);
 
     this._fpsAccum += deltaTime;
     this._fpsFrames++;
@@ -2352,7 +2612,7 @@ class GameScene extends UIScene {
       this._fpsFrames = 0;
     }
     if (this._paused) {
-      if (!this._updateLogPopup && window.kbIsDown("jump") && !this._spaceWasDown && !this._settingsPopup && !this._vaultOverlayObjects && !this._secretVaultOverlayObjects) {
+      if (!this._updateLogPopup && window.kbIsDown("jump") && !this._spaceWasDown && !this._settingsPopup && !this._megaHackPopup && !this._vaultOverlayObjects && !this._secretVaultOverlayObjects) {
         setTimeout(() => {
           this._resumeGame();
         }, 75);
@@ -2362,7 +2622,7 @@ class GameScene extends UIScene {
     }
     if (this._menuActive) {
       const _anyOverlayOpen = this._iconOverlay || this._creatorOverlay || this._searchOverlay ||
-        this._onlineLevelsOverlay || this._settingsLayerOverlay || this._settingsPopup ||
+        this._onlineLevelsOverlay || this._settingsLayerOverlay || this._settingsPopup || this._megaHackPopup ||
         this._infoPopup || this._newgroundsPopup || this._newsPopup || this._dailyLevelPopup || this._weeklyLevelPopup || this._eventLevelPopup || this._statsLayerOverlay || this._updateLogPopup;
       if (!_anyOverlayOpen && window.kbIsDown("jump") && !this._spaceWasDown) {
         if (this._creatorMenuOpen) return;
@@ -2495,11 +2755,13 @@ class GameScene extends UIScene {
    if (!this._applyJumpInput) {
     this._applyJumpInput = () => {
       const jumpHeld = window.kbIsDown("jump");
+      this._inJumpInput = true;
       if (!this._updateLogPopup && jumpHeld && !this._spaceWasDown) {
         this._pushButton();
       } else if (!jumpHeld && this._spaceWasDown && !this.input.activePointer.isDown) {
         this._releaseButton();
       }
+      this._inJumpInput = false;
       this._spaceWasDown = jumpHeld;
     };
   }
@@ -2507,11 +2769,11 @@ class GameScene extends UIScene {
     const fromClick = this.input.activePointer.isDown;
     const cancelInput = fromClick && this.input.manager.hitTest(
       this.input.activePointer,
-      this._startPosGui.list,
+      [...this._startPosGui.list, ...this._practiceBtnHitList()],
       this.cameras.main
     ).length > 0;
 
-    if (!!this.input.activePointer.isDown && !this._state.upKeyDown && !this._state.isDead) {
+    if (!!this.input.activePointer.isDown && !this._state.upKeyDown && !this._state.isDead && !(this._macroBot?.playing && this._macroBot.clickMode && !this._macroBot.interactive)) {
       this._state.upKeyDown = true;
       this._state.queuedHold = true;
       this._state._orbActivationConsumedForPress = false;
@@ -2577,13 +2839,14 @@ class GameScene extends UIScene {
         let _0x435587 = this._level.endXPos || 6000;
         let _0x169d53 = this._playerWorldX;
         this._lastPercent = Math.min(99, Math.max(0, Math.floor(_0x169d53 / _0x435587 * 100)));
-        if (this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
+        const _safeModeActive = window.megaHackSafeModeActive?.() === true;
+        if (!_safeModeActive && this._lastPercent > this._bestPercent && !this._practicedMode.practiceMode) {
           this._bestPercent = this._lastPercent;
           localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), this._bestPercent);
           this._hadNewBest = true;
           this._showNewBest();
         }
-        if (this._practicedMode.practiceMode) {
+        if (!_safeModeActive && this._practicedMode.practiceMode) {
           const pracKey = "practiceBestPercent_" + (window.currentlevel[2] || "level_1");
           const prevPracticeBest = parseFloat(localStorage.getItem(pracKey) || "0");
           if (this._lastPercent > prevPracticeBest) {
@@ -2691,10 +2954,12 @@ class GameScene extends UIScene {
     }
     this._orbParticleAngle = ((this._orbParticleAngle || 0) + deltaTime * 0.004) % (Math.PI * 2);
     this._orbGfxTimer = (this._orbGfxTimer || 0) + deltaTime;
-    if (this._orbGfxTimer > 33) {
+    if (window.enableLDM || window.noOrbFx) {
+      if (this._orbGfxTimer > 33) { this._orbGfxTimer = 0; this._orbGfx.clear(); }
+    } else if (this._orbGfxTimer > 33) {
       this._orbGfxTimer = 0;
       this._orbGfx.clear();
-      if (window.enableParticles !== false && this._level && this._level._orbSprites && this._level.container) {
+      if (this._level && this._level._orbSprites && this._level.container) {
         try {
         let _drawn = 0;
         const _orbTypeColorMap = ORB_PARTICLE_COLORS;
@@ -2735,7 +3000,22 @@ class GameScene extends UIScene {
       this._state.lastY = this._state.y;
       this._physicsFrame++;
       this._physicsTick = (this._physicsTick || 0) + 1;
-      this._applyJumpInput();
+      if (window.freezePlayer) {
+        this._state.upKeyDown = false;
+        this._state.upKeyPressed = false;
+        this._state.queuedHold = false;
+        this._state.yVelocity = 0;
+        if (this._state2) {
+          this._state2.upKeyDown = false;
+          this._state2.upKeyPressed = false;
+          this._state2.queuedHold = false;
+          this._state2.yVelocity = 0;
+        }
+        verticalDelta = 0;
+        horizontalDelta = 0;
+      } else {
+        this._applyJumpInput();
+      }
       if (this._macroBot?.playing) {
         this._macroBot.step(this._physicsFrame);
       }
@@ -2749,7 +3029,6 @@ class GameScene extends UIScene {
       const _primarySharedBefore = this._getDualSharedSignature(this._state);
       this._player.updateJump(verticalDelta);
       this._state.y += this._state.yVelocity * verticalDelta;
-      this._playerWorldX += horizontalDelta;
       this._player.checkCollisions(this._playerWorldX - centerX);
       const _primaryGravityChanged = this._isDual && !!this._state.gravityFlipped !== _primaryGravityBefore;
       const _waveGravitySync = _primaryGravityChanged && this._state.isWave && this._state2.isWave;
@@ -2763,6 +3042,7 @@ class GameScene extends UIScene {
       if (this._isDual && this._state.isDead && !this._state2.isDead) {
         this._player2.killPlayer();
       }
+      this._playerWorldX += horizontalDelta;
       if (this._isDual && !this._state2.isDead) {
         this._copyDualInputFlags(_dualInputState, this._state2);
         if (this._shouldSuppressDualGravityAction(this._state2, _primaryGravitySynced)) {
@@ -2781,7 +3061,7 @@ class GameScene extends UIScene {
         if (_waveGravitySync) {
           this._syncDualGlobalsFromPrimary();
         }
-        this._player2.checkCollisions(this._playerWorldX - centerX);
+        this._player2.checkCollisions(this._playerWorldX - centerX - horizontalDelta);
         if (this._isDual && !this._state2.isDead && this._getDualSharedSignature(this._state2) !== _secondarySharedBefore) {
           this._syncDualGlobalsFromSecondary({
             skipBallInputGravity: _secondaryBallInputGravity,
@@ -2800,7 +3080,6 @@ class GameScene extends UIScene {
         }
         if (this._isDual) this._ensureDualFlyBounds();
       }
-      if (this._state.isDead) break;
       if (!this._state.isFlying && !this._state.isWave && !this._state.isUfo && !this._state.isSwing) {
         if (this._state.isBall) {
           const ballOnSurface = this._state.onGround || this._state.onCeiling;
@@ -3092,6 +3371,7 @@ class GameScene extends UIScene {
   }
 
   _mirrorProgress() {
+    if (window.noMirror === true) return 0;
     return this._mirrorAnimating ? this._mirrorP : (this._state.mirrored ? 1 : 0);
   }
   toggleMirror(on) {
@@ -3211,6 +3491,120 @@ _applyMirrorEffect() {
   }
   if (this._bg.flipX) this._bg.setFlipX(false);
 }
+  showMegaHackToast(msg) {
+    if (!msg) return;
+    if (this._megaHackToast && this._megaHackToast.destroy) this._megaHackToast.destroy();
+    const toast = this.add.bitmapText(screenWidth / 2, 120, "bigFont", msg, 22)
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(320)
+      .setTint(0xffe36b)
+      .setAlpha(0);
+    this._megaHackToast = toast;
+    this.tweens.add({ targets: toast, alpha: 1, y: 110, duration: 170, ease: "Quad.Out" });
+    this.tweens.add({
+      targets: toast,
+      alpha: 0,
+      delay: 1600,
+      duration: 320,
+      onComplete: () => {
+        if (toast.destroy) toast.destroy();
+        if (this._megaHackToast === toast) this._megaHackToast = null;
+      }
+    });
+  }
+  _applyMegaHackLayout(on) {
+    if (!this._level) return;
+    const show = !on; // show = true when layout OFF, false when layout ON
+    // Ocultar containers de decoración y efectos
+    if (this._level.additiveContainer) this._level.additiveContainer.setVisible(show);
+    if (this._level.topContainer) this._level.topContainer.setVisible(show);
+    // Cuando layout ON, quitar tintado A CADA sprite individual y ocultarlos
+    if (!show) {
+      // Recorrer TODOS los sprites del nivel recursivamente y forzarlos a invisible + sin tintado
+      const walkAll = (o) => {
+        if (!o) return;
+        // Forzar visibilidad individual del sprite
+        if (o.setVisible) o.setVisible(false);
+        // Limpiar tintado
+        if (o.clearTint) o.clearTint?.();
+        // Poner alpha muy bajo para que sea casi invisible
+        if (o.setAlpha) o.setAlpha(0.01);
+        // Quitar propiedades de color que puedan reaplicarse cada frame
+        o._eeColorChannel = undefined;
+        o._eeLighter = undefined;
+        o._eeBaseBlend = undefined;
+        // Recursión para sub-containers
+        if (o.list) o.list.forEach(walkAll);
+      };
+      // Aplicar a container principal y todos sus hijos
+      if (this._level.container) walkAll(this._level.container);
+      // También aplicar a additive y top containers
+      if (this._level.additiveContainer) walkAll(this._level.additiveContainer);
+      if (this._level.topContainer) walkAll(this._level.topContainer);
+      // Resetear color manager del nivel para que no re-aplique tintado
+      this._level._colorManagerLast = null;
+      // Forzar sorteo plano
+      this._level._flatNeedsSort = true;
+      if (this._level._sortFlatContainers) this._level._sortFlatContainers();
+    }
+  }
+  _applyMegaHackCoinFinder(on) {
+    const coins = this._level?._coinSprites || [];
+    for (const coin of coins) {
+      if (!coin || !coin.setTint) continue;
+      if (on) {
+        if (coin._mhBaseTint === undefined) coin._mhBaseTint = coin.tintTopLeft;
+        coin.setTint(0xffe36b);
+        if (coin.setAlpha) coin.setAlpha(1);
+      } else {
+        coin.clearTint?.();
+        if (typeof coin._mhBaseTint === "number" && coin.setTint) coin.setTint(coin._mhBaseTint);
+        coin._mhBaseTint = undefined;
+      }
+    }
+  }
+  _applyMegaHackGlow() {
+    const on = !(window.noGlow === true || window.noShaders === true);
+    if (this._level?.additiveContainer) {
+      this._level.additiveContainer.setVisible(window.showLayout ? false : on);
+    }
+    for (const glow of this._level?._glowSprites || []) {
+      if (glow?.setVisible) glow.setVisible(on);
+    }
+  }
+  _applyMegaHackParticles() {
+    const hide = !!window.noParticles;
+    const emitters = [
+      this._player?._particleEmitter, this._player?._flyParticleEmitter, this._player?._flyParticle2Emitter,
+      this._player?._shipDragEmitter, this._player?._landEmitter1, this._player?._landEmitter2,
+      this._player2?._particleEmitter, this._player2?._flyParticleEmitter, this._player2?._shipDragEmitter
+    ];
+    for (const emitter of emitters) {
+      if (emitter?.setVisible) emitter.setVisible(!hide);
+    }
+    for (const emitter of this._level?._cullableEmitters || []) {
+      if (emitter?.setVisible) emitter.setVisible(!hide);
+    }
+  }
+  _applyMegaHackPulse() {
+    if (!window.noPulse) return;
+    if (this._level?._activePulses) this._level._activePulses.length = 0;
+  }
+  _applyMegaHackVisuals() {
+    this._applyMegaHackLayout(!!window.showLayout);
+    this._applyMegaHackCoinFinder(!!window.coinFinder);
+    this._applyMegaHackGlow();
+    this._applyMegaHackParticles();
+    this._applyMegaHackPulse();
+  }
+  _recordCpsClick() {
+    if (this._menuActive || this._paused || this._levelWon || !this._player || this._state?.isDead) return;
+    if (!this._clickHistory) this._clickHistory = [];
+    const now = this.time.now;
+    this._clickHistory.push(now);
+    while (this._clickHistory.length && now - this._clickHistory[0] > 1000) this._clickHistory.shift();
+  }
   _pushHitboxTrail(trail, x, y, rotation, size, isWave) {
     const entry = trail.length >= 180 ? trail.shift() : {};
     entry.x = x;
@@ -3634,27 +4028,30 @@ _applyMirrorEffect() {
     this._player.playEndAnimation(this._level.endXPos, () => this._levelComplete(), this._endPortalGameY);
   }
   _levelComplete() {
+    const _safeModeActive = window.megaHackSafeModeActive?.() === true;
     if (!this._practicedMode.practiceMode) {
-      const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
-      if (isNonPersistentCoinLevel) {
-        this._level.resetCoinsForEditorCompletion?.();
-      } else {
-        this._level.commitSecretCoins?.();
-        this._level.commitUserCoins?.();
+      if (!_safeModeActive) {
+        const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
+        if (isNonPersistentCoinLevel) {
+          this._level.resetCoinsForEditorCompletion?.();
+        } else {
+          this._level.commitSecretCoins?.();
+          this._level.commitUserCoins?.();
+        }
+        this._bestPercent = 100;
+        localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), 100);
+        const completedKey = "gd_completedSet";
+        let completedSet;
+        try { completedSet = JSON.parse(localStorage.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
+        const levelId = window.currentlevel[2] || "level_1";
+        if (!completedSet.includes(levelId)) {
+          completedSet.push(levelId);
+          localStorage.setItem(completedKey, JSON.stringify(completedSet));
+          window._completedLevels = completedSet.length;
+          localStorage.setItem("gd_completedLevels", window._completedLevels);
+        }
       }
-      this._bestPercent = 100;
-      localStorage.setItem("bestPercent_" + (window.currentlevel[2] || "level_1"), 100);
-      const completedKey = "gd_completedSet";
-      let completedSet;
-      try { completedSet = JSON.parse(localStorage.getItem(completedKey) || "[]"); } catch(e) { completedSet = []; }
-      const levelId = window.currentlevel[2] || "level_1";
-      if (!completedSet.includes(levelId)) {
-        completedSet.push(levelId);
-        localStorage.setItem(completedKey, JSON.stringify(completedSet));
-        window._completedLevels = completedSet.length;
-        localStorage.setItem("gd_completedLevels", window._completedLevels);
-      }
-    } else {
+    } else if (!_safeModeActive) {
       this._practiceBestPercent = 100;
       localStorage.setItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1"), 100);
       if (this._updatePracticeHUDBar) this._updatePracticeHUDBar();

@@ -367,7 +367,7 @@ class BootScene extends Phaser.Scene {
         let paddedIndex = String(index);
         if (paddedIndex.length < 2) paddedIndex = "0" + paddedIndex;
         this.load.image("groundSquare_" + paddedIndex + "_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_001.png");
-        this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
+        if (parseInt(i, 10) >= 8) this.load.image("groundSquare_" + paddedIndex + "_2_001.png", "assets/game-sprites/game-ground/groundSquare_" + i + "_2_001.png");
       }
 
       for (let i = 1; i < 60; i++) {
