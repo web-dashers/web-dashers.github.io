@@ -22,6 +22,163 @@ const readIconEffectID = (key, max) => {
 window.currentTrail = readIconEffectID("iconCurrentTrail", 7);
 window.currentShipFire = readIconEffectID("iconCurrentShipFire", 6);
 window.currentDeathEffect = readIconEffectID("iconCurrentDeathEffect", 20);
+window.currentDecoration = localStorage.getItem("currentDecoration") || "none";
+window.ensureDecorationTextures = function(scene) {
+  const manager = scene && scene.textures;
+  if (!manager || !manager.addCanvas || typeof document === "undefined") return;
+  const make = (key, draw) => {
+    if (manager.exists(key)) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 96;
+    canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 96, 96);
+    draw(ctx);
+    try { manager.addCanvas(key, canvas); } catch (e) {}
+  };
+  make("deco_none", ctx => {
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(48, 48, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(27, 27);
+    ctx.lineTo(69, 69);
+    ctx.stroke();
+  });
+  make("deco_hat", ctx => {
+    ctx.beginPath();
+    ctx.moveTo(18, 66);
+    ctx.quadraticCurveTo(26, 30, 54, 16);
+    ctx.quadraticCurveTo(70, 8, 76, 20);
+    ctx.quadraticCurveTo(70, 40, 72, 66);
+    ctx.closePath();
+    const coneGrad = ctx.createLinearGradient(20, 20, 72, 66);
+    coneGrad.addColorStop(0, "#ff4b4b");
+    coneGrad.addColorStop(1, "#c1121f");
+    ctx.fillStyle = coneGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#8b0d16";
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    const bx = 10, by = 58, bw = 72, bh = 20, br = 10;
+    ctx.beginPath();
+    ctx.moveTo(bx + br, by);
+    ctx.arcTo(bx + bw, by, bx + bw, by + bh, br);
+    ctx.arcTo(bx + bw, by + bh, bx, by + bh, br);
+    ctx.arcTo(bx, by + bh, bx, by, br);
+    ctx.arcTo(bx, by, bx + bw, by, br);
+    ctx.closePath();
+    const brimGrad = ctx.createLinearGradient(0, by, 0, by + bh);
+    brimGrad.addColorStop(0, "#ffffff");
+    brimGrad.addColorStop(1, "#d7dde6");
+    ctx.fillStyle = brimGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#b9c2cc";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(78, 18, 12, 0, Math.PI * 2);
+    const pomGrad = ctx.createRadialGradient(74, 14, 2, 78, 18, 13);
+    pomGrad.addColorStop(0, "#ffffff");
+    pomGrad.addColorStop(1, "#cfd6df");
+    ctx.fillStyle = pomGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#b9c2cc";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  });
+  make("deco_star", ctx => {
+    const cx = 48, cy = 50, outer = 38, inner = 16;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const radius = i % 2 === 0 ? outer : inner;
+      const angle = -Math.PI / 2 + i * Math.PI / 5;
+      const px = cx + Math.cos(angle) * radius;
+      const py = cy + Math.sin(angle) * radius;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const starGrad = ctx.createLinearGradient(0, 10, 0, 90);
+    starGrad.addColorStop(0, "#fff8b8");
+    starGrad.addColorStop(0.5, "#ffd93b");
+    starGrad.addColorStop(1, "#f5a201");
+    ctx.fillStyle = starGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#b97700";
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(48, 24);
+    ctx.lineTo(54, 43);
+    ctx.lineTo(41, 43);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.fill();
+  });
+};
+window.megaHackSettings = window.megaHackSettings || {};
+window.megaHackSettings.fpsBypass = window.fpsUnlocked === true && window.fpsLimit > 10000 ? false : true;
+window.megaHackSettings.fpsLimit = window.fpsLimit;
+window.megaHackSettings.hackKey = localStorage.getItem("megaHackKey") || "L";
+window.megaHackSettings.safeMode = localStorage.getItem("megaHackSafeMode") === "true";
+window.megaHackSettings.autoSafeMode = localStorage.getItem("megaHackAutoSafeMode") === "true";
+window.megaHackSettings.respawnTime = parseInt(localStorage.getItem("megaHackRespawnTime"), 10) || 3;
+window.megaHackSettings.showFPS = localStorage.getItem("megaHackShowFPS") !== "false";
+window.megaHackSettings.showCPS = localStorage.getItem("megaHackShowCPS") !== "false";
+window.megaHackSettings.rainbowIcon = localStorage.getItem("megaHackRainbowIcon") === "true";
+window.megaHackSettings.noGlow = localStorage.getItem("megaHackNoGlow") === "true";
+window.megaHackSettings.noParticles = localStorage.getItem("megaHackNoParticles") === "true";
+window.megaHackSettings.noPulse = localStorage.getItem("megaHackNoPulse") === "true";
+window.megaHackSettings.showLayout = localStorage.getItem("megaHackShowLayout") === "true";
+window.megaHackSettings.hidePauseMenu = localStorage.getItem("megaHackHidePauseMenu") === "true";
+window.megaHackSettings.noclip = false;
+window.megaHackSettings.coinBypass = false;
+
+// Mega Hack menu key (default L). Stored as a KeyboardEvent.code when possible.
+window.getMegaHackKeyCode = function () {
+  const raw = String(localStorage.getItem("megaHackKey") || "L");
+  if (/^Key[A-Z]$/.test(raw) || /^Digit\d$/.test(raw)) return raw;
+  if (/^[A-Za-z]$/.test(raw)) return "Key" + raw.toUpperCase();
+  const map = {
+    ",": "Comma", ".": "Period", ";": "Semicolon", "'": "Quote", "/": "Slash", "\\": "Backslash",
+    "-": "Minus", "=": "Equal", "[": "BracketLeft", "]": "BracketRight", "`": "Backquote",
+    " ": "Space"
+  };
+  return map[raw] || raw;
+};
+window.hackKeyCode = window.getMegaHackKeyCode();
+
+window.ensureSlopeFillTextures = function(scene) {
+  const manager = scene && scene.textures;
+  if (!manager || !manager.addCanvas || typeof document === "undefined") return;
+  const make = (key, w, h) => {
+    if (manager.exists(key)) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    // Solid white so the level colour tint fills the triangle uniformly.
+    // (A per-tile gradient would restart on every block and read as steps.)
+    ctx.fillStyle = "rgba(255,255,255,1)";
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(w, h);
+    ctx.lineTo(w, 0);
+    ctx.closePath();
+    ctx.fill();
+    try { manager.addCanvas(key, canvas); } catch (e) {}
+  };
+  make("gd_slope_fill_1", 60, 60);
+  make("gd_slope_fill_2", 120, 60);
+};
 window.iconExplode = localStorage.getItem("iconExplode") !== "false";
 window.iconSlowRobotRun = localStorage.getItem("iconSlowRobotRun") === "true";
 window.iconFastRobotRun = localStorage.getItem("iconFastRobotRun") === "true";
@@ -190,7 +347,7 @@ function getEquippedIconBases() {
   const robot = window.currentRobot || localStorage.getItem("iconCurrentRobot") || "robot_01";
   const list = [window.currentPlayer, window.currentShip, window.currentBall,
                 window.currentWave, window.currentBird, window.currentSpider, robot, window.currentSwing];
-  const out = ["player_02"];
+  const out = [];
   for (const v of list) {
     const b = iconBaseOf(String(v || "") + "_001.png");
     if (b && !out.includes(b)) out.push(b);
@@ -595,17 +752,8 @@ function _applyCustomCubeIcon(scene) {
   sprite.setTint(0xffffff);
   sprite._customCubeIcon = true;
   sprite._defaultMiniIconFrame = null;
-  for (const l of [player._playerOverlayLayer, player._playerExtraLayer]) {
-      if (l && l.sprite) l.sprite.setVisible(false);
-  }
-  const glow = getAtlasFrame(scene, "player_02_glow_001.png");
-  if (glow && player._playerGlowLayer?.sprite) {
-      const glowSprite = player._playerGlowLayer.sprite;
-      glowSprite.setTexture(glow.atlas, glow.frame);
-      glowSprite.setTint(window.iconGlowColor);
-      glowSprite._glowEnabled = !!window.iconGlowEnabled;
-      glowSprite.setVisible(sprite.visible && glowSprite._glowEnabled);
-      glowSprite._defaultMiniIconFrame = null;
+  for (const l of [player._playerGlowLayer, player._playerOverlayLayer, player._playerExtraLayer]) {
+    if (l && l.sprite) l.sprite.setVisible(false);
   }
 }
 
@@ -621,11 +769,6 @@ function _removeCustomCubeIcon(scene) {
   }
   sprite._customCubeIcon = false;
   sprite._defaultMiniIconFrame = null;
-  const glow = getAtlasFrame(scene, `${window.currentPlayer}_glow_001.png`);
-  if (glow && player._playerGlowLayer?.sprite) {
-      player._playerGlowLayer.sprite.setTexture(glow.atlas, glow.frame);
-      player._playerGlowLayer.sprite._defaultMiniIconFrame = null;
-  }
   if (player._playerOverlayLayer && player._playerOverlayLayer.sprite) {
     player._playerOverlayLayer.sprite.setTint(window.secondaryColor);
   }
