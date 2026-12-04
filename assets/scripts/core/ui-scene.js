@@ -5746,7 +5746,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       { text: "Contributors:", scale: 0.9, font: "bigFont" },
       { text: "t0nchi7, Itzar, zainojdaf,", scale: 0.7, font: "goldFont" },
       { text: "Ameth7st, CoraBitz,", scale: 0.7, font: "goldFont" },
-      { text: "and The Altruist", scale: 0.7, font: "goldFont" },
+      { text: "The Altruist, and ishy", scale: 0.7, font: "goldFont" },
       { text: "we love you cora <3", scale: 0.4, font: "bigFont" },
       { text: "Playtesters:", scale: 0.9, font: "bigFont" },
       { text: "Ameth7st, The Altruist,", scale: 0.7, font: "goldFont" },
