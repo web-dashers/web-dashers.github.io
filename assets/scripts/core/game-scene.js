@@ -633,7 +633,8 @@ class GameScene extends UIScene {
       }
     });
     this._level.additiveContainer.add(this._glitterEmitter);
-    this._bg.setTint(this._colorManager.getHex(fs));
+    const bgTint = this._colorManager.getHex(fs);
+    if (this._bg.tintTopLeft !== bgTint || !this._bg.isTinted) this._bg.setTint(bgTint);
     this._level.setGroundColor(this._colorManager.getHex(gs));
     this._level.setGround2Color?.(this._colorManager.getHex(1009));
     this._level.additiveContainer.setVisible(false);
@@ -2347,7 +2348,10 @@ class GameScene extends UIScene {
     this._fpsAccum += deltaTime;
     this._fpsFrames++;
     if (this._fpsAccum >= 250) {
-      this._fpsText.setText("FPS: " + Math.round(this._fpsFrames * 1000 / this._fpsAccum));
+      if (this._fpsText.visible) {
+        const fpsText = "FPS: " + Math.round(this._fpsFrames * 1000 / this._fpsAccum);
+        if (this._fpsText.text !== fpsText) this._fpsText.setText(fpsText);
+      }
       this._fpsAccum = 0;
       this._fpsFrames = 0;
     }
@@ -3055,7 +3059,8 @@ class GameScene extends UIScene {
     this._level.topContainer.y = this._cameraY + (this._level.shakeOffsetY || 0);
     this._level.updateVisibility(this._cameraX);
     this._level.applyColorChannels(this._colorManager, true);
-    this._bg.setTint(this._colorManager.getHex(fs));
+    const _dashBgTint = this._colorManager.getHex(fs);
+    if (this._bg.tintTopLeft !== _dashBgTint || !this._bg.isTinted) this._bg.setTint(_dashBgTint);
     this._level.setGroundColor(this._colorManager.getHex(gs));
     this._level.setGround2Color?.(this._colorManager.getHex(1009));
     this._level.updateObjectDebugIds();

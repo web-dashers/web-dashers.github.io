@@ -278,25 +278,6 @@ class BootScene extends Phaser.Scene {
       this.children.bringToTop(robtopLogo);
       this.children.bringToTop(gjLogo);
       this.children.bringToTop(Logo);
-      if (window.gameCache) {
-        const originalXhr = this.load.xhrLoader;
-        this.load.xhrLoader = (file) => {
-          const url = file.url;
-          if (window.gameCache.isFileCached(url)) {
-            const cached = window.gameCache.getCachedFile(url);
-            if (cached) {
-              return new Promise((resolve) => {
-                setTimeout(() => { file.data = cached; resolve(file); }, 1);
-              });
-            }
-          }
-          return originalXhr.call(this.load, file).then((result) => {
-            if (result && result.data) window.gameCache.cacheFile(url, result.data);
-            return result;
-          });
-        };
-      }
-
       this.load.atlas("GJ_GameSheet", "assets/ui-graphics/sheets/GJ_GameSheet.png", "assets/ui-graphics/sheets/GJ_GameSheet.json");
       this.load.atlas("GJ_GameSheet02", "assets/ui-graphics/sheets/GJ_GameSheet02.png", "assets/ui-graphics/sheets/GJ_GameSheet02.json");
       this.load.atlas("SecretSheet", "assets/ui-graphics/sheets/SecretSheet.png", "assets/ui-graphics/sheets/SecretSheet.json");

@@ -52,7 +52,7 @@ class LevelEditor {
     }
 
     const camSpeed = 15;
-    const cursors = this.input.keyboard.createCursorKeys();
+    const cursors = this._editorCursorKeys ||= this.input.keyboard.createCursorKeys();
 
     if (cursors.left.isDown) {
         this._cameraX -= camSpeed;
@@ -82,7 +82,7 @@ class LevelEditor {
         this._level?.resetUserCoinsForEditor?.();
     if (this._editorGridGraphics) this._editorGridGraphics.destroy();
     this._editorGridGraphics = this.add.graphics().setDepth(5);
-    const allObj = window.allobjects();
+    const allObj = this._rawEditorObjectDefs ||= window.allobjects();
     this._totalIds = Object.keys(allObj).length;
     this._editorPage = 0;
     this._maxPerPage = 12;
@@ -1995,7 +1995,7 @@ class LevelEditor {
     this._gridContainer = this.add.container(0, 0);
     this._toolbox.add(this._gridContainer);
     
-    const allObjectsData = window.allobjects();
+    const allObjectsData = this._rawEditorObjectDefs ||= window.allobjects();
     const itemsForGrid = [];
     this._currentBuildCategory = this._currentBuildCategory || "blocks";
 
@@ -2846,8 +2846,13 @@ class LevelEditor {
   _updateEditorGrid() {
     if (!this._editorGridGraphics) return;
     const g = this._editorGridGraphics;
-    g.clear();
     const zoom = this._editorZoom || 1.0;
+    const floor = this._editorPlaytestActive ? this._level?.getFloorY?.() : null;
+    const ceiling = this._editorPlaytestActive ? this._level?.getCeilingY?.() : null;
+    const prev = this._editorGridRenderState;
+    if (prev && prev.g === g && prev.x === this._cameraX && prev.y === this._cameraY && prev.zoom === zoom && prev.w === screenWidth && prev.h === screenHeight && prev.floor === floor && prev.ceiling === ceiling && prev.playtest === this._editorPlaytestActive) return;
+    this._editorGridRenderState = {g, x: this._cameraX, y: this._cameraY, zoom, w: screenWidth, h: screenHeight, floor, ceiling, playtest: this._editorPlaytestActive};
+    g.clear();
     const gridSize = 60;
     g.lineStyle(1, 0x000000, 0.4);
 
@@ -2869,7 +2874,7 @@ class LevelEditor {
     }
     let worldGroundY = -20 + (60 * 8);
     if (this._editorPlaytestActive && this._level?.getFloorY) {
-        const floorY = this._level.getFloorY();
+        const floorY = floor;
         if (floorY !== null && floorY !== undefined && Number.isFinite(floorY)) {
             worldGroundY = b(floorY);
         }

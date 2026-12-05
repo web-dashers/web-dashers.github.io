@@ -45,7 +45,7 @@ const phaserConfig = {
   height: screenHeight,
   resolution: 1,
   fps: {
-    smoothStep: false
+    smoothStep: true
   },
   backgroundColor: "#000000",
   parent: document.body,
@@ -54,8 +54,10 @@ const phaserConfig = {
     smoothFactor: 0
   },
   render: {
-    powerPreference: "default",
-    desynchronized: true
+    powerPreference: "high-performance",
+    batchSize: 8192,
+    antialiasGL: false,
+    desynchronized: false
   },
   scale: {
     mode: Phaser.Scale.FIT,

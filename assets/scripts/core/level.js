@@ -1195,6 +1195,7 @@ window.LevelObject = class LevelObject {
     this._timeWarp = 1;
     this._timeWarpTriggerIdx = 0;
     this._timeWarpTouchActivated = new Set();
+    this._dashTouchIndex = null;
     this._timeWarpTriggers.sort((a, b) => a.x - b.x);
   }
 
@@ -1214,7 +1215,7 @@ window.LevelObject = class LevelObject {
     if (playerY === null) return;
     const half = 30 + (this._scene?._state?.isMini ? 18 : 30);
     const half2 = 30 + (this._scene?._state2?.isMini ? 18 : 30);
-    for (const trig of this._timeWarpTriggers) {
+    for (const trig of this._nearTrigs(this._timeWarpTriggers, playerX, Math.max(half, half2))) {
       if (!trig.touchTriggered || trig.spawnTriggered || this._timeWarpTouchActivated.has(trig.uid) ||
           !this._isTriggerSaveObjectLive(trig.uid) || this._isTriggerToggledOff(trig)) continue;
       if ((Math.abs(trig.x - playerX) <= half && Math.abs(trig.y - playerY) <= half) ||
@@ -2593,6 +2594,10 @@ window.LevelObject = class LevelObject {
   }
 
   _spawnObject(levelObj) {
+    this._dashTouchIndex = null;
+    this._dashLdmTargets = null;
+    this._dashVisualIndex = null;
+    this._dashEmitterRange = null;
   this.objectSprites = this.objectSprites || [];
 
   const scene = this._scene;
@@ -4147,6 +4152,51 @@ window.LevelObject = class LevelObject {
     }
     return _0x24b030 || EMPTY_TRIGGER_LIST;
   }
+
+  _nearTrigs(list, x, half) {
+    if (!list.length || window.isEditor || !Number.isFinite(x) || !Number.isFinite(half) || half < 0) return list;
+    const indexes = this._dashTouchIndex || (this._dashTouchIndex = new WeakMap());
+    let index = indexes.get(list);
+    if (!index || index.length !== list.length) {
+      const entries = [];
+      let sorted = true;
+      let prev = -Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t || !t.touchTriggered || t.spawnTriggered || !Number.isFinite(Number(t.x))) continue;
+        const tx = Number(t.x);
+        if (tx < prev) sorted = false;
+        prev = tx;
+        entries.push({t, x:tx, order:i});
+      }
+      if (!sorted) entries.sort((a,b) => a.x-b.x || a.order-b.order);
+      index = {length:list.length, entries, sorted, cell:NaN, half:NaN, candidates:[]};
+      indexes.set(list,index);
+    }
+    if (!index.entries.length) return index.candidates;
+    const cell = Math.floor(x / 128);
+    if (index.cell === cell && index.half === half) return index.candidates;
+    const left = cell * 128 - half, right = (cell + 1) * 128 + half;
+    const entries = index.entries;
+    let lo = 0, hi = entries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (entries[mid].x < left) lo = mid + 1; else hi = mid;
+    }
+    let candidates = index.candidates;
+    candidates.length = 0;
+    if (index.sorted) {
+      for (let i = lo; i < entries.length && entries[i].x <= right; i++) candidates.push(entries[i].t);
+    } else {
+      const selected = [];
+      for (let i = lo; i < entries.length && entries[i].x <= right; i++) selected.push(entries[i]);
+      selected.sort((a,b) => a.order-b.order);
+      for (const e of selected) candidates.push(e.t);
+    }
+    index.cell = cell; index.half = half;
+    return candidates;
+  }
+
   checkTouchColorTriggers(playerX, playerY) {
     let triggered = null;
     const px = Number(playerX) || 0;
@@ -4157,7 +4207,7 @@ window.LevelObject = class LevelObject {
     const halfHitbox = 30 + playerHalfSize;
 
     if (this._touchColorTriggerSrcLen !== this._colorTriggers.length) this._buildTouchColorTriggers();
-    for (const trig of this._touchColorTriggers) {
+    for (const trig of this._nearTrigs(this._touchColorTriggers, px, halfHitbox)) {
       if (trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.index}`;
       if (this._touchColorTriggerActivated.has(uid)) continue;
@@ -4312,6 +4362,7 @@ window.LevelObject = class LevelObject {
       sprite._eeSectionIndex = nextSection;
       return;
     }
+    if (!sprite._eeGroups?.length) { this._dashVisualIndex = null; this._dashEmitterRange = null; }
     if (prevSection >= 0 && Array.isArray(this._sections?.[prevSection])) {
       const section = this._sections[prevSection];
       const idx = section.indexOf(sprite);
@@ -4411,13 +4462,54 @@ window.LevelObject = class LevelObject {
       _0x141e9c.normal.visible = _0x488507;
     }
   }
+  _superCoolOptimizer(list, minX, maxX) {
+    if (!list || list.length < 64) return list;
+    if (window.isEditor) { this._dashVisualIndex = null; return list; }
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX) || maxX < minX) return list;
+    const first = Math.floor(minX / 400), last = Math.floor(maxX / 400);
+    if (last - first > 128) return list;
+    const indexes = this._dashVisualIndex || (this._dashVisualIndex = new WeakMap());
+    let index = indexes.get(list);
+    if (!index || index.length !== list.length) {
+      const thingos = new Map(), dynamic = [];
+      for (let i = 0; i < list.length; i++) {
+        const spr = list[i];
+        if (!spr) continue;
+        const x = spr._eeWorldX;
+        if (!Number.isFinite(x) || (spr._eeGroups && spr._eeGroups.length)) {
+          dynamic.push(i); continue;
+        }
+        const cell = Math.floor(x / 400);
+        let thingo = thingos.get(cell);
+        if (!thingo) thingos.set(cell, thingo = []);
+        thingo.push(i);
+      }
+      index = {length:list.length, thingos, dynamic, first:NaN, last:NaN, order:[], result:[]};
+      indexes.set(list,index);
+    }
+    if (index.first === first && index.last === last) return index.result;
+    const order = index.order; order.length = 0;
+    for (const i of index.dynamic) order.push(i);
+    for (let cell = first; cell <= last; cell++) {
+      const thingo = index.thingos.get(cell);
+      if (thingo) for (const i of thingo) order.push(i);
+    }
+    order.sort((a,b)=>a-b);
+    const result = index.result; result.length = 0;
+    for (const i of order) result.push(list[i]);
+    index.first = first; index.last = last;
+    return result;
+  }
   _cullEmitters(cameraX) {
     const emitters = this._cullableEmitters;
     if (!emitters || !emitters.length) return;
     const minX = cameraX - 400;
     const maxX = cameraX + screenWidth + 400;
-    for (let i = 0; i < emitters.length; i++) {
-      const em = emitters[i];
+    const prev = this._dashEmitterRange;
+    const candidates = (!window.isEditor && prev && prev.list === emitters && prev.length === emitters.length) ? this._superCoolOptimizer(emitters, Math.min(minX, prev.minX), Math.max(maxX, prev.maxX)) : emitters;
+    this._dashEmitterRange = {list:emitters, length:emitters.length, minX, maxX};
+    for (let i = 0; i < candidates.length; i++) {
+      const em = candidates[i];
       if (!em || !em.scene) continue;
       const x = em._eeWorldX ?? em.x;
       const toggledOff = em._eeToggledOffGroups && em._eeToggledOffGroups.size > 0;
@@ -4426,33 +4518,37 @@ window.LevelObject = class LevelObject {
     }
   }
   updateVisibility(_0xa5f1e1) {
+    if (window.isEditor) { this._dashVisualIndex = null; this._dashEmitterRange = null; }
     this.updateTriggerEditorVisuals();
     this._cullEmitters(_0xa5f1e1);
+    if (!window.enableLDM) this._dashLdmTargets = null;
     if (window.enableLDM) {
       try {
-        if (this._endPortalEmitter && typeof this._endPortalEmitter.stop === 'function') {
+        if (this._endPortalEmitter && typeof this._endPortalEmitter.stop === 'function' && this._endPortalEmitter.emitting !== false) {
           this._endPortalEmitter.stop();
         }
       } catch (e) {}
       try {
-        if (Array.isArray(this._sections)) {
+        let targets = this._dashLdmTargets;
+        if (!targets || window.isEditor) {
+          targets = [];
           for (const sec of this._sections) {
             if (!Array.isArray(sec)) continue;
             for (const obj of sec) {
-              if (!obj) continue;
-              try {
-                if (typeof obj.stop === 'function') obj.stop();
-                if (obj.emitters && Array.isArray(obj.emitters)) {
-                  for (const em of obj.emitters) {
-                    try { if (typeof em.stop === 'function') em.stop(); } catch (e) {}
-                  }
-                }
-              } catch (e) {}
+              if (obj && (typeof obj.stop === 'function' || Array.isArray(obj.emitters))) targets.push(obj);
             }
+          }
+          if (!window.isEditor) this._dashLdmTargets = targets;
+        }
+        for (const obj of targets) {
+          if (!obj || obj.scene === null || obj.scene === undefined) continue;
+          if (typeof obj.stop === 'function' && obj.emitting !== false) obj.stop();
+          if (Array.isArray(obj.emitters)) for (const em of obj.emitters) {
+            if (em && typeof em.stop === 'function' && em.emitting !== false) em.stop();
           }
         }
       } catch (e) {}
-      try { if (this._glowSprites) for (const g of this._glowSprites) g.setVisible(false); } catch(e) {}
+      try { if (this._glowSprites) for (const g of this._glowSprites) if (g.visible) g.setVisible(false); } catch(e) {}
     }
     if (this._flatNeedsSort) this._sortFlatContainers();
     const _0x1dce22 = this._sectionContainers.length - 1;
@@ -4766,8 +4862,15 @@ window.LevelObject = class LevelObject {
         const { cx, cy } = this._getGroupCenter(rotData.centerGroupId);
         const dx = finalX - cx;
         const dy = finalY - cy;
-        const cosR = Math.cos(rotData.totalRad);
-        const sinR = Math.sin(rotData.totalRad);
+        if (rotData._dashAngle !== rotData.totalRad) {
+          rotData._dashAngle = rotData.totalRad;
+          rotData._dashCos = Math.cos(rotData.totalRad);
+          rotData._dashSin = Math.sin(rotData.totalRad);
+          rotData._dashNegCos = Math.cos(-rotData.totalRad);
+          rotData._dashNegSin = Math.sin(-rotData.totalRad);
+        }
+        const cosR = rotData._dashCos;
+        const sinR = rotData._dashSin;
         finalX = cx + dx * cosR - dy * sinR;
         finalY = cy + dx * sinR + dy * cosR;
       }
@@ -4826,9 +4929,15 @@ window.LevelObject = class LevelObject {
         const collisionCy = this._screenYToCollisionY(cy);
         const dx = finalX - cx;
         const dy = finalY - collisionCy;
-        const collisionRot = -rotData.totalRad;
-        const cosR = Math.cos(collisionRot);
-        const sinR = Math.sin(collisionRot);
+        if (rotData._dashAngle !== rotData.totalRad) {
+          rotData._dashAngle = rotData.totalRad;
+          rotData._dashCos = Math.cos(rotData.totalRad);
+          rotData._dashSin = Math.sin(rotData.totalRad);
+          rotData._dashNegCos = Math.cos(-rotData.totalRad);
+          rotData._dashNegSin = Math.sin(-rotData.totalRad);
+        }
+        const cosR = rotData._dashNegCos;
+        const sinR = rotData._dashNegSin;
         finalX = cx + dx * cosR - dy * sinR;
         finalY = collisionCy + dx * sinR + dy * cosR;
       }
@@ -4915,7 +5024,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._moveTriggers) {
+    for (const trig of this._nearTrigs(this._moveTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchMoveTriggerActivated.has(uid)) continue;
@@ -5160,7 +5269,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._spawnTriggers) {
+    for (const trig of this._nearTrigs(this._spawnTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchSpawnTriggerActivated.has(uid)) continue;
@@ -5218,7 +5327,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._alphaTriggers) {
+    for (const trig of this._nearTrigs(this._alphaTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchAlphaTriggerActivated.has(uid)) continue;
@@ -5367,7 +5476,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._stopTriggers) {
+    for (const trig of this._nearTrigs(this._stopTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchStopTriggerActivated.has(uid)) continue;
@@ -5433,7 +5542,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._followPlayerYTriggers) {
+    for (const trig of this._nearTrigs(this._followPlayerYTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchFollowPlayerYTriggerActivated.has(uid)) continue;
@@ -5542,7 +5651,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._followTriggers) {
+    for (const trig of this._nearTrigs(this._followTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup},${trig.followGroup}`;
       if (this._touchFollowTriggerActivated.has(uid)) continue;
@@ -5663,7 +5772,7 @@ window.LevelObject = class LevelObject {
     this._touchAnimationTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._animationTriggers) {
+    for (const trig of this._nearTrigs(this._animationTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.animateId}`;
       if (this._touchAnimationTriggerActivated.has(uid)) continue;
@@ -5710,7 +5819,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._toggleTriggers) {
+    for (const trig of this._nearTrigs(this._toggleTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchToggleTriggerActivated.has(uid)) continue;
@@ -5799,7 +5908,7 @@ window.LevelObject = class LevelObject {
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
 
-    for (const trig of this._shakeTriggers) {
+    for (const trig of this._nearTrigs(this._shakeTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.duration}`;
       if (this._touchShakeTriggerActivated.has(uid)) continue;
@@ -5824,7 +5933,7 @@ window.LevelObject = class LevelObject {
     const py = Number(playerY) || 0;
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._playerVisTriggers) {
+    for (const trig of this._nearTrigs(this._playerVisTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.hide}`;
       if (this._touchPlayerVisActivated.has(uid)) continue;
@@ -5894,7 +6003,7 @@ window.LevelObject = class LevelObject {
     this._touchOnDeathTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._onDeathTriggers) {
+    for (const trig of this._nearTrigs(this._onDeathTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchOnDeathTriggerActivated.has(uid)) continue;
@@ -5935,7 +6044,7 @@ window.LevelObject = class LevelObject {
     this._touchTouchTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._touchTriggers) {
+    for (const trig of this._nearTrigs(this._touchTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchTouchTriggerActivated.has(uid)) continue;
@@ -6036,7 +6145,7 @@ window.LevelObject = class LevelObject {
     this._touchPickupTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._pickupTriggers) {
+    for (const trig of this._nearTrigs(this._pickupTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.itemId}`;
       if (this._touchPickupTriggerActivated.has(uid)) continue;
@@ -6103,7 +6212,7 @@ window.LevelObject = class LevelObject {
     this._touchCountTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._countTriggers) {
+    for (const trig of this._nearTrigs(this._countTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchCountTriggerActivated.has(uid)) continue;
@@ -6223,7 +6332,7 @@ window.LevelObject = class LevelObject {
     this._touchInstantCountTriggerActivated ||= new Set();
     const playerHalfSize = (typeof playerSize === "number" ? playerSize : 20);
     const halfHitbox = 30 + playerHalfSize;
-    for (const trig of this._instantCountTriggers) {
+    for (const trig of this._nearTrigs(this._instantCountTriggers, px, halfHitbox)) {
       if (!trig || !trig.touchTriggered || trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
       const uid = trig.uid ?? `${trig.x},${trig.y},${trig.targetGroup}`;
       if (this._touchInstantCountTriggerActivated.has(uid)) continue;
@@ -6892,7 +7001,6 @@ window.LevelObject = class LevelObject {
   }
   setGroundColor(_0x3958eb) {
     if (window.isEditor) return; // not dealing with ts rn
-    if (this._ground2Tint === _0x3958eb) return;
     if (this._groundTint === _0x3958eb) return;
     this._groundTint = _0x3958eb;
     for (let _0x46c21a of this._groundTiles) {
@@ -6904,6 +7012,7 @@ window.LevelObject = class LevelObject {
   }
   setGround2Color(_0x3958eb) {
     if (window.isEditor) return; // not dealing with ts rn
+    if (this._ground2Tint === _0x3958eb) return;
     this._ground2Tint = _0x3958eb;
     for (let _0x46c21a of this._ground2Tiles || []) {
       _0x46c21a.setTint(_0x3958eb);
@@ -6921,7 +7030,7 @@ window.LevelObject = class LevelObject {
     const _targetAudioScale = Math.round(Math.min(_maxaudioScale, Math.max(0, _smoothMeter * 0.8)) * 1000) / 1000;
     const _minVisibleX = cameraX - 200;
     const _maxVisibleX = cameraX + viewportWidth + 200;
-    for (let _0x24afdb of this._audioScaleSprites) {
+    for (let _0x24afdb of this._superCoolOptimizer(this._audioScaleSprites, _minVisibleX, _maxVisibleX)) {
       if (!_0x24afdb || !_0x24afdb.active) continue;
       const _worldX = _0x24afdb._eeWorldX;
       if (Number.isFinite(_worldX) && (_worldX < _minVisibleX || _worldX > _maxVisibleX)) continue;
@@ -6931,7 +7040,7 @@ window.LevelObject = class LevelObject {
       }
     }
     const _pulse = Math.round((0.82 + _smoothMeter * 0.25) * 1000) / 1000;
-    for (const spr of this._audioPulseSprites) {
+    for (const spr of this._superCoolOptimizer(this._audioPulseSprites, _minVisibleX, _maxVisibleX)) {
       if (!spr || !spr.active) continue;
       const _worldX = spr._eeWorldX;
       if (Number.isFinite(_worldX) && (_worldX < _minVisibleX || _worldX > _maxVisibleX)) continue;
@@ -6944,7 +7053,7 @@ window.LevelObject = class LevelObject {
     const _clickMult = window.orbClickScale || 2.0;
     const _shrinkMs = window.orbClickShrinkTime || 250;
     const _pulseMult = Math.min(2.0, 1 + _smoothMeter * 0.2);
-    for (let _0xOrbSpr of this._orbSprites) {
+    for (let _0xOrbSpr of this._superCoolOptimizer(this._orbSprites, _minVisibleX, _maxVisibleX)) {
       if (!_0xOrbSpr || !_0xOrbSpr.active) continue;
       const _worldX = _0xOrbSpr._eeWorldX;
       if (Number.isFinite(_worldX) && (_worldX < _minVisibleX || _worldX > _maxVisibleX)) continue;
@@ -6971,6 +7080,8 @@ window.LevelObject = class LevelObject {
     }
   }
   resetVisibility() {
+    this._dashVisualIndex = null;
+    this._dashEmitterRange = null;
     this._visMinSec = -1;
     this._visMaxSec = -1;
   }
