@@ -124,6 +124,7 @@ window.fetchSongById = async function (songId, options = {}, songUrl = null) {
       if (parts[i] === "10") songUrl = decodeURIComponent(parts[i + 1].trim());
     }
   }
+  if (!songUrl && Number(songId) >= 10000000) songUrl = `https://geometrydashfiles.b-cdn.net/music/${songId}.ogg`;
   if (!songUrl) throw new Error("Song info unavailable");
   return window.fetchGdAudio(songUrl, options);
 };

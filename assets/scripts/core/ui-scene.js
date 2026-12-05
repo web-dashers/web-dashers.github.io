@@ -1628,13 +1628,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                       const songArtist = (ngMap["4"] || "Unknown").replace(/:$/, "").trim();
                       const songTitle = (ngMap["2"] || `Song #${songId}`).replace(/:$/, "").trim();
 
-                      if (songUrl) {
+                      {
                           const audioCtx = this.game.sound.context;
                           if (audioCtx.state === "suspended") await audioCtx.resume();
-                          const proxiedUrl = songUrl.includes("geometrydashfiles.b-cdn.net")
-                            ? songUrl
-                            : `${PROXY_BASE}/audio-proxy?url=${encodeURIComponent(songUrl)}`;
-                          const audioRes = await fetch(proxiedUrl);
+                          const audioRes = await window.fetchSongById(songId, {}, songUrl || null);
                           const arrayBuf = await audioRes.arrayBuffer();
                           const decoded = await audioCtx.decodeAudioData(arrayBuf);
                           window._onlineSongBuffer = decoded;
