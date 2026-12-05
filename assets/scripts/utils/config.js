@@ -105,6 +105,28 @@ window.fetchGdAudio = async function (songUrl, options = {}) {
   }
   throw lastError || new Error("No audio endpoint available");
 };
+window.fetchSongById = async function (songId, options = {}, songUrl = null) {
+  try {
+    const response = await fetch(`https://fetchsongid.lasokar.workers.dev/?id=${encodeURIComponent(songId)}`, options);
+    if (response.ok) return response;
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+  }
+  if (!songUrl) {
+    const info = await window.fetchGdApi("/getGJSongInfo.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `songID=${encodeURIComponent(songId)}&secret=Wmfd2893gb7`,
+      signal: options.signal
+    });
+    const parts = (await info.text()).split("~|~");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      if (parts[i] === "10") songUrl = decodeURIComponent(parts[i + 1].trim());
+    }
+  }
+  if (!songUrl) throw new Error("Song info unavailable");
+  return window.fetchGdAudio(songUrl, options);
+};
 window.currentlevel = [
 	"stereo_madness", // internal level name
 	"Stereo Madness", // proper level name

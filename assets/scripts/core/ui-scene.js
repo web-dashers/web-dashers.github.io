@@ -598,9 +598,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           updateBtnState();
           abortController = new AbortController();
           try {
-            const workerUrl = `https://fetchsongid.lasokar.workers.dev/?id=${encodeURIComponent(lvl.customSongID)}`;
-            const audioRes = await fetch(workerUrl, { signal: abortController.signal });
-            if (!audioRes.ok) throw new Error("Failed to download audio from worker");
+            const audioRes = await window.fetchSongById(lvl.customSongID, { signal: abortController.signal });
+            if (!audioRes.ok) throw new Error("Failed to download audio");
             const arrayBuf = await audioRes.arrayBuffer();
             await window.SongDB.save(lvl.customSongID, arrayBuf, this.sound.context);
           } catch (err) {
@@ -803,17 +802,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             }
             let arrayBuf = await window.SongDB.load(customSongID);
             if (!arrayBuf) {
-              const workerUrl = `https://fetchsongid.lasokar.workers.dev/?id=${encodeURIComponent(customSongID)}`;
-              let audioRes = await fetch(workerUrl);
-              if (!audioRes.ok) {
-                const songUrl = decodeURIComponent((ngMap["10"] || "").trim());
-                if (songUrl) {
-                  const proxiedUrl = songUrl.includes("geometrydashfiles.b-cdn.net")
-                    ? songUrl
-                    : `${PROXY_BASE}/audio-proxy?url=${encodeURIComponent(songUrl)}`;
-                  audioRes = await fetch(proxiedUrl);
-                }
-              }
+              const audioRes = await window.fetchSongById(customSongID, {}, decodeURIComponent((ngMap["10"] || "").trim()) || null);
               if (audioRes && audioRes.ok) {
                 arrayBuf = await audioRes.arrayBuffer();
                 await window.SongDB.save(customSongID, arrayBuf);
