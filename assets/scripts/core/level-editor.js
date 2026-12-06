@@ -1774,6 +1774,7 @@ class LevelEditor {
 
         if (this._level && this._level._applyVisualProps) {
             this._level._applyVisualProps(this, spr, frame, previewObj, colorData);
+            spr.clearTint();
         }
 
         if (extra.blendMode !== undefined) {
