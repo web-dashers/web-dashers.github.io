@@ -5300,7 +5300,7 @@ class LevelEditor {
     const saveObj = this._getEditorSaveObjectForObjectId(selectedObjectIds[0]);
     if (!saveObj) return false;
     const objectDef = getObjectFromId(saveObj.id);
-    return !!(objectDef && objectDef.type === triggerType);
+    return !!(objectDef && (objectDef.type === triggerType || this._isEditorToggleOrbId(saveObj.id)));
   }
 
 
@@ -6218,9 +6218,12 @@ class LevelEditor {
     if (!saveObj) return;
 
     const objectDef = getObjectFromId(saveObj.id);
-    if (!objectDef || objectDef.type !== triggerType) return;
+    const isToggleOrb = this._isEditorToggleOrbId(saveObj.id);
+    if (!objectDef || (objectDef.type !== triggerType && !isToggleOrb)) return;
 
-    if (this._isEditorColorTriggerId(saveObj.id)) {
+    if (isToggleOrb || this._isEditorToggleTriggerId(saveObj.id)) {
+        this._openEditorToggleOptionsPopup(saveObj);
+    } else if (this._isEditorColorTriggerId(saveObj.id)) {
         this._openEditorColorTriggerOptionsPopup(saveObj);
     } else if (this._isEditorMoveTriggerId(saveObj.id)) {
         this._openEditorMoveTriggerOptionsPopup(saveObj);
@@ -6279,6 +6282,8 @@ class LevelEditor {
     updateList(this._level?._rotateTriggers);
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
+    updateList(this._level?._toggleTriggers);
+    this._syncEditorToggleOrbColliders(saveObj);
     this._refreshSelectedTriggerTargetLabel();
     this._level?.updateTriggerEditorVisuals?.();
   }
@@ -6304,6 +6309,7 @@ class LevelEditor {
         if (!trigger || trigger.uid !== linkedId) continue;
         if (rawKey === "11") trigger.touchTriggered = !!enabled;
         if (rawKey === "62") trigger.spawnTriggered = !!enabled;
+        if (rawKey === "56") trigger.activate = !!enabled;
         if (rawKey === "58") trigger.lockX = !!enabled;
         if (rawKey === "59") trigger.lockY = !!enabled;
         if (rawKey === "302") trigger.lockCameraX = !!enabled;
@@ -6318,6 +6324,8 @@ class LevelEditor {
     updateList(this._level?._pulseTriggers);
     updateList(this._level?._spawnTriggers);
     updateList(this._level?._timeWarpTriggers);
+    updateList(this._level?._toggleTriggers);
+    this._syncEditorToggleOrbColliders(saveObj);
     this._level?.updateTriggerEditorVisuals?.();
   }
 
@@ -7150,6 +7158,196 @@ class LevelEditor {
       blurAll(true);
       this._closeEditorObjectOptionsPopup();
     });
+  }
+
+
+  _openEditorToggleOptionsPopup(saveObj) {
+    if (!saveObj) return;
+    this._closeEditorObjectOptionsPopup();
+
+    const isOrb = this._isEditorToggleOrbId(saveObj.id);
+    const sw = screenWidth;
+    const sh = screenHeight;
+    const panelW = 640;
+    const panelH = isOrb ? 440 : 520;
+    const root = this.add.container(0, 0).setScrollFactor(0).setDepth(2550);
+    this._editorObjectOptionsPopup = root;
+
+    const blocker = this.add.rectangle(0, 0, sw, sh, 0x000000, 0.45).setOrigin(0).setInteractive();
+    root.add(blocker);
+
+    const inner = this.add.container(sw / 2, sh / 2 + 6);
+    root.add(inner);
+
+    const corner = this.textures.exists("GJ_square01") ? this.textures.get("GJ_square01").source[0].width * 0.325 : 24;
+    inner.add(this._drawScale9(0, 0, panelW, panelH, "GJ_square01", corner, 0xffffff, 1));
+    inner.add(this.add.bitmapText(0, -(panelH / 2) + 40, "bigFont", isOrb ? "Toggle Orb" : "Toggle Group", 35).setOrigin(0.5));
+
+    const focusedInputs = [];
+    const stopInputEvent = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      event?.stopImmediatePropagation?.();
+    };
+    const blurAll = (commit = false) => focusedInputs.forEach(input => input.blur(commit));
+
+    const makeStepperInput = ({ x, y, label, getValue, setValue }) => {
+      inner.add(this.add.bitmapText(x, y - 56, "goldFont", label, 27).setOrigin(0.5));
+      const inputW = 102;
+      const inputH = 58;
+      const bg = this.add.graphics();
+      const text = this.add.bitmapText(x, y, "bigFont", "", 32).setOrigin(0.5).setTint(0xffffff);
+      const hit = this.add.rectangle(x, y, inputW, inputH + 4, 0xffffff, 0.001).setOrigin(0.5).setInteractive();
+      const leftArrow = this.add.image(x - 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setInteractive();
+      const rightArrow = this.add.image(x + 88, y + 1, "GJ_GameSheet03", "edit_leftBtn_001.png").setScale(0.9).setFlipX(true).setInteractive();
+      inner.add([bg, text, hit, leftArrow, rightArrow]);
+      let focused = false;
+      let valueText = String(getValue());
+      let beforeFocus = valueText;
+      const normalize = (raw) => Math.max(0, Math.min(9999, parseInt(raw, 10) || 0));
+      const render = () => {
+        bg.clear();
+        bg.fillStyle(0x000000, 0.43);
+        bg.fillRoundedRect(x - inputW / 2, y - inputH / 2, inputW, inputH, 10);
+        if (!focused) valueText = String(normalize(getValue()));
+        text.setText(`${focused ? valueText : String(normalize(getValue()))}${focused ? "|" : ""}`);
+      };
+      const commit = () => { setValue(normalize(valueText)); render(); };
+      const blur = (commitValue = false) => {
+        if (!focused) return;
+        if (commitValue) commit();
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const cancel = () => {
+        if (!focused) return;
+        valueText = beforeFocus;
+        focused = false;
+        if (!focusedInputs.some(input => input !== entry && input.focused())) this._editorTextInputFocused = false;
+        render();
+      };
+      const focus = (pointer) => {
+        blurAll(true);
+        valueText = String(normalize(getValue()));
+        beforeFocus = valueText;
+        focused = true;
+        this._editorTextInputFocused = true;
+        render();
+        stopInputEvent(pointer?.event);
+      };
+      const isInside = (pointer) => Math.abs(pointer.x - (sw / 2 + x)) <= inputW / 2 && Math.abs(pointer.y - (sh / 2 + 6 + y)) <= (inputH + 4) / 2;
+      const stepValue = (delta) => { blur(true); setValue(normalize(getValue()) + delta); render(); };
+      hit.on("pointerdown", focus);
+      this._makeBouncyButton(leftArrow, 0.9, () => stepValue(-1));
+      this._makeBouncyButton(rightArrow, 0.9, () => stepValue(1));
+      const entry = {
+        focused: () => focused,
+        blur,
+        cancel,
+        isInside,
+        handleKey: (event) => {
+          if (!focused) return false;
+          if (event.key === "Enter") blur(true);
+          else if (event.key === "Backspace") { valueText = valueText.slice(0, -1); render(); }
+          else if (/^[0-9]$/.test(event.key) && valueText.length < 5) { valueText += event.key; render(); }
+          else if (event.key.length !== 1) return false;
+          return true;
+        },
+        render
+      };
+      focusedInputs.push(entry);
+      render();
+      return entry;
+    };
+
+    const targetInput = makeStepperInput({
+      x: 0,
+      y: -70,
+      label: "Group ID",
+      getValue: () => this._getEditorTriggerTargetGroup(saveObj),
+      setValue: (value) => this._setEditorTriggerTargetGroup(saveObj, value)
+    });
+
+    const makeToggle = (x, y, label, key) => {
+      const row = this.add.container(x, y);
+      const check = this.add.image(0, 0, "GJ_GameSheet03", "GJ_checkOff_001.png").setScale(0.82).setInteractive();
+      const text = this.add.bitmapText(42, -2, "bigFont", label, 23).setOrigin(0, 0.5).setInteractive();
+      row.add([check, text]);
+      inner.add(row);
+      const refresh = () => {
+        const checked = this._getEditorTriggerBool(saveObj, key);
+        check.setTexture("GJ_GameSheet03", checked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png");
+      };
+      const toggle = () => {
+        blurAll(true);
+        this._setEditorTriggerBool(saveObj, key, !this._getEditorTriggerBool(saveObj, key));
+        refresh();
+      };
+      this._makeBouncyButton(check, 0.82, toggle);
+      text.on("pointerdown", toggle);
+      refresh();
+      return { refresh };
+    };
+
+    makeToggle(-240, 50, "Activate Group", 56);
+    if (isOrb) {
+      makeToggle(-240, 120, "Multi Activate", 99);
+    } else {
+      makeToggle(-240, 120, "Touch\nTrigger", 11);
+      makeToggle(-240, 190, "Spawn\nTrigger", 62);
+    }
+
+    this._editorGroupInputPointerDownHandler = (pointer) => {
+      if (!this._editorObjectOptionsPopup) return;
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.isInside(pointer)) return;
+      focusedInput.blur(true);
+    };
+    this.input.on("pointerdown", this._editorGroupInputPointerDownHandler);
+
+    this._editorObjectOptionsKeyHandler = (event) => {
+      if (!this._editorObjectOptionsPopup) return;
+      if (event.key === "Escape") {
+        const focusedInput = focusedInputs.find(entry => entry.focused());
+        if (focusedInput) focusedInput.cancel();
+        else this._closeEditorObjectOptionsPopup();
+        stopInputEvent(event);
+        return;
+      }
+      const focusedInput = focusedInputs.find(entry => entry.focused());
+      if (!focusedInput) return;
+      if (focusedInput.handleKey(event)) stopInputEvent(event);
+    };
+    window.addEventListener("keydown", this._editorObjectOptionsKeyHandler);
+
+    targetInput.render?.();
+    this._makeEditorOkButton(inner, 0, (panelH / 2) - 48, "OK", () => {
+      blurAll(true);
+      this._closeEditorObjectOptionsPopup();
+    });
+  }
+
+
+  _isEditorToggleTriggerId(id) {
+    return parseInt(id ?? 0, 10) === 1049;
+  }
+
+
+  _isEditorToggleOrbId(id) {
+    return parseInt(id ?? 0, 10) === 3644;
+  }
+
+
+  _syncEditorToggleOrbColliders(saveObj) {
+    if (!saveObj || !this._isEditorToggleOrbId(saveObj.id)) return;
+    const linkedId = Number.isInteger(saveObj._eeObjectId) ? saveObj._eeObjectId : window.editorSelectedObject;
+    for (const col of this._level?.objects || []) {
+      if (!col || col._eeObjectId !== linkedId || col.orbId !== 3644) continue;
+      col._raw = saveObj._raw;
+      col.multiActivate = String(saveObj._raw?.[99] ?? "0") === "1";
+    }
   }
 
 
@@ -9175,6 +9373,10 @@ LevelEditor.methodNames = [
   "_setEditorSpawnTriggerRandomDelay",
   "_openEditorMoveTriggerOptionsPopup",
   "_openEditorSpawnTriggerOptionsPopup",
+  "_openEditorToggleOptionsPopup",
+  "_isEditorToggleTriggerId",
+  "_isEditorToggleOrbId",
+  "_syncEditorToggleOrbColliders",
   "_isEditorColorTriggerTouchTriggered",
   "_setEditorColorTriggerTouchTriggered",
   "_isEditorTriggerSpawnTriggered",

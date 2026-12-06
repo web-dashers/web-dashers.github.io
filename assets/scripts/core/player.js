@@ -2512,7 +2512,7 @@ if (this.p.isFlying || this.p.isUfo) {
       const _miniS = this.p.isMini ? 0.6 : 1;
       this._dashAnimationSprite.scaleY = this.p.gravityFlipped ? -_miniS : _miniS;
       this._dashAnimationSprite.scaleX = _miniS;
-      const _dashFwd = (typeof playerSpeed === "number" ? playerSpeed : 11.540004) * (typeof d === "number" ? d : 0.9);
+      const _dashFwd = typeof playerSpeed === "number" ? playerSpeed : 11.540004;
       this._dashAnimationSprite.rotation = Math.atan2(-(this.p.dashYVelocity || 0), _dashFwd);
     }
 
@@ -3024,7 +3024,8 @@ if (this.p.isFlying || this.p.isUfo) {
       140: 0xff00ff,
       141: 0xff00ff,
       1704: 0x00ff00,
-      1751: 0xff00ff
+      1751: 0xff00ff,
+      3644: 0xff8c1a
     };
     return colororb[Number(gameObj?.padId ?? gameObj?.orbId)] ?? this._primaryColor();
   }
@@ -5260,6 +5261,7 @@ if (this.p.isFlying || this.p.isUfo) {
         }
       }
     }
+    const _stepDashPress = this.p.isDashing ? Math.abs(this.p.dashYVelocity || 0) : 0;
     for (let gameObj of _0x198534) {
       if (gameObj._bpRot !== gameObj.rotationDegrees || gameObj._bpW !== gameObj.w || gameObj._bpH !== gameObj.h) {
         const rad = gameObj.rotationDegrees * Math.PI / 180;
@@ -5308,6 +5310,10 @@ if (this.p.isFlying || this.p.isUfo) {
       }
       if (!_broadPhaseHit && _colType === "portal_teleport") {
         _broadPhaseHit = this._isPlayerTouchingPortalHitbox(gameObj, pieceWidth, playersY, _broadSize, previousWorldX, previousCollisionWorldY);
+      }
+      if (!_broadPhaseHit && _colType === sBlockType && this.p.isDashing) {
+        const _sReach = Math.abs(this.p.dashYVelocity || 0) + 2;
+        _broadPhaseHit = !(pieceWidth + _broadSize <= rotatedLeft) && !(pieceWidth - _broadSize >= rotatedRight) && !(playersY + _broadSize + _sReach <= rotatedTop) && !(playersY - _broadSize - _sReach >= rotatedBottom);
       }
       if (_broadPhaseHit) {
         let left = gameObj.x - gameObj.w / 2;
@@ -5675,13 +5681,12 @@ if (this.p.isFlying || this.p.isUfo) {
                 this._setObjectActivated(gameObj, true);
                 _orbInputConsumedThisStep = true;
                 this._consumeOrbActivationInput();
-                const _dashAngleDeg = gameObj.orbRotation || 0;
-                const _dashRad = _dashAngleDeg * Math.PI / 180;
-                const _maxSin = Math.sin(70 * Math.PI / 180);
-                const _rawSin = -Math.sin(_dashRad);
-                const _dashSin = Math.max(-_maxSin, Math.min(_maxSin, _rawSin));
-                const _dashSpeed = 18;
-                const _dashVelY = _dashSin * _dashSpeed;
+                const _dashRad = (gameObj.orbRotation || 0) * Math.PI / 180;
+                const _maxDashAngle = 70 * Math.PI / 180;
+                const _forwardAngle = Math.atan2(Math.sin(_dashRad), Math.abs(Math.cos(_dashRad)));
+                const _dashAngle = Math.max(-_maxDashAngle, Math.min(_maxDashAngle, _forwardAngle));
+                const _dashForward = Number.isFinite(Number(playerSpeed)) ? Number(playerSpeed) : 11.540004;
+                const _dashVelY = -Math.tan(_dashAngle) * _dashForward;
                 if (_orbId === 1751) {
                   this.flipGravity(!this.p.gravityFlipped);
                   this._syncOtherDualGravityForBlueBoost();
@@ -5709,6 +5714,11 @@ if (this.p.isFlying || this.p.isUfo) {
               this._setObjectActivated(gameObj, true);
               _orbInputConsumedThisStep = true;
               this._consumeOrbActivationInput();
+              if (_orbId === 3644) {
+                this._gameLayer._activateToggleOrb(gameObj);
+                this._markActivatedOrbSprites(gameObj);
+                continue;
+              }
               const _fm = this.flipMod();
               const _cubeJump = 22.360064;
               let _orbVel = 0;
@@ -5964,20 +5974,21 @@ if (this.p.isFlying || this.p.isUfo) {
               this.killPlayer();
               return;
           }
-          const _0xLandBot = (this.p.yVelocity <= 0 || this.p.onGround) && (_0x146a97 >= bottom || _0x869e42 >= bottom);
-          const _0xLandTop = (this.p.yVelocity >= 0 || this.p.onGround) && (_0x3e7199 <= top || _0x135a9d <= top);
+          const _dashPress = _stepDashPress;
+          const _0xLandBot = (this.p.yVelocity <= 0 || this.p.onGround) && (_0x146a97 + _dashPress >= bottom || _0x869e42 >= bottom);
+          const _0xLandTop = (this.p.yVelocity >= 0 || this.p.onGround) && (_0x3e7199 - _dashPress <= top || _0x135a9d <= top);
           const isstandingOnAPlatform = this.p.gravityFlipped ? _0xLandTop : _0xLandBot;
           const _slopeLeadIn = this._slopeRiding && (this.p.gravityFlipped
             ? _0x3e7199 <= top + _solidSize
             : _0x146a97 >= bottom - _solidSize);
           const _sDist = Math.abs(playersY - playersLastY);
           const _waveTol = this.p.isWave ? _solidSize - _0x55559d : 0;
-          const _normalLandBot = _0x146a97 >= bottom && _0x146a97 - bottom <= _sDist + gamemodeAddition;
+          const _normalLandBot = _0x146a97 + _dashPress >= bottom && _0x146a97 - bottom <= _sDist + gamemodeAddition;
           const _coyoteBot = this.p.onGround && !this._slopeRiding && this._slopeExitGrace === 0 && _0x146a97 >= bottom && _0x146a97 - bottom < _solidSize + gamemodeAddition;
           const _skipBot = _0x146a97 < bottom && _0x869e42 >= bottom;
           const _waveLandBot = this.p.isWave && (this.p.yVelocity <= 0 || this.p.onGround) && _0x146a97 < bottom && bottom - _0x146a97 <= _waveTol;
           const _landBot = _normalLandBot || _coyoteBot || _skipBot || _waveLandBot;
-          const _normalLandTop = _0x3e7199 <= top && top - _0x3e7199 <= _sDist + gamemodeAddition;
+          const _normalLandTop = _0x3e7199 - _dashPress <= top && top - _0x3e7199 <= _sDist + gamemodeAddition;
           const _coyoteTop = this.p.onGround && !this._slopeRiding && this._slopeExitGrace === 0 && _0x3e7199 <= top && top - _0x3e7199 < _solidSize + gamemodeAddition;
           const _skipTop = _0x3e7199 > top && _0x135a9d <= top;
           const _waveLandTop = this.p.isWave && (this.p.yVelocity >= 0 || this.p.onGround) && _0x3e7199 > top && _0x3e7199 - top <= _waveTol;

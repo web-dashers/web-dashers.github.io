@@ -1050,6 +1050,7 @@ window.LevelObject = class LevelObject {
           if (!groupColliders.length) delete this._groupColliders[groupId];
         }
       }
+      this._groupLayoutVersion = (this._groupLayoutVersion || 0) + 1;
     }
 
     const restoreLevelObj = this._resetobject?.[linkedObjectId];
@@ -1261,6 +1262,7 @@ window.LevelObject = class LevelObject {
       }
     }
 
+    this._settleGroupTriggers(targetX);
     this.checkTimeWarpTriggers(targetX);
     this.checkAnimationTriggers(targetX);
 
@@ -1282,6 +1284,54 @@ window.LevelObject = class LevelObject {
     if (Array.isArray(this._touchTriggers)) {
       this.checkTouchTriggers(targetX);
     }
+  }
+  _settleGroupTriggers(targetX) {
+    this._groupOffsets ||= {};
+    this._groupRotations ||= {};
+    this._groupOpacity ||= {};
+    this.beginGroupTransformBatch();
+    const dirty = this._getDirtyGroupSet();
+
+    while (this._moveTriggerIdx < this._moveTriggers.length) {
+      const trig = this._moveTriggers[this._moveTriggerIdx];
+      if (trig.x > targetX) break;
+      this._moveTriggerIdx++;
+      if (trig.spawnTriggered || trig.touchTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      if (trig.lockX || trig.lockY || trig.lockCameraX || trig.lockCameraY) continue;
+      if (!this._groupOffsets[trig.targetGroup]) {
+        this._groupOffsets[trig.targetGroup] = { x: 0, y: 0 };
+      }
+      const off = this._groupOffsets[trig.targetGroup];
+      off.x += trig.offsetX;
+      off.y -= trig.offsetY;
+      dirty.add(trig.targetGroup);
+    }
+
+    while (this._rotateTriggerIdx < this._rotateTriggers.length) {
+      const trig = this._rotateTriggers[this._rotateTriggerIdx];
+      if (trig.x > targetX) break;
+      this._rotateTriggerIdx++;
+      if (trig.spawnTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      if (!this._groupRotations[trig.targetGroup]) {
+        this._groupRotations[trig.targetGroup] = { totalRad: 0, centerGroupId: trig.centerGroup || 0, lockRotation: !!trig.lockRotation };
+      }
+      const rotState = this._groupRotations[trig.targetGroup];
+      rotState.totalRad += (trig.degrees + trig.times360 * 360) * Math.PI / 180;
+      rotState.centerGroupId = trig.centerGroup || 0;
+      rotState.lockRotation = !!trig.lockRotation;
+      dirty.add(trig.targetGroup);
+    }
+
+    while (this._alphaTriggerIdx < this._alphaTriggers.length) {
+      const trig = this._alphaTriggers[this._alphaTriggerIdx];
+      if (trig.x > targetX) break;
+      this._alphaTriggerIdx++;
+      if (trig.spawnTriggered || trig.touchTriggered || !this._isTriggerSaveObjectLive(trig.uid)) continue;
+      this._groupOpacity[trig.targetGroup] = Math.max(0, Math.min(1, trig.targetOpacity));
+      this._alphaForceApply = true;
+    }
+
+    this.flushGroupTransformBatch();
   }
   loadLevel(levelData) {
     let {
@@ -2499,6 +2549,7 @@ window.LevelObject = class LevelObject {
           if (!this._groupSprites[groupId]) this._groupSprites[groupId] = [];
           this._groupSprites[groupId].push(textSprite);
         }
+        this._groupLayoutVersion = (this._groupLayoutVersion || 0) + 1;
       }
     }
 
@@ -3116,6 +3167,7 @@ window.LevelObject = class LevelObject {
         if (!this._groupSprites[gid]) this._groupSprites[gid] = [];
         this._groupSprites[gid].push(spr);
       }
+      this._groupLayoutVersion = (this._groupLayoutVersion || 0) + 1;
     };
 
     let portalBackSprite = null;
@@ -3654,6 +3706,7 @@ window.LevelObject = class LevelObject {
           if (!this._groupColliders[cgid]) this._groupColliders[cgid] = [];
           this._groupColliders[cgid].push(col);
         }
+        this._groupLayoutVersion = (this._groupLayoutVersion || 0) + 1;
       }
     };
 
@@ -3879,6 +3932,7 @@ window.LevelObject = class LevelObject {
             if (!this._groupSprites[gid]) this._groupSprites[gid] = [];
             this._groupSprites[gid].push(_padEmitter);
           }
+          this._groupLayoutVersion = (this._groupLayoutVersion || 0) + 1;
         }
         this.topContainer.add(_padEmitter);
       }
@@ -3891,6 +3945,7 @@ window.LevelObject = class LevelObject {
       orbObj.multiActivate = String(levelObj._raw?.[99] ?? levelObj._raw?.["99"] ?? "") === "1";
       orbObj.orbRotation = levelObj.rot || 0;
       orbObj._dashHoldTicks = 0;
+      if (levelObj.id === 3644) orbObj._raw = levelObj._raw || {};
       registerCollider(orbObj);
       this.objects.push(orbObj);
       hasCollisionEntry = true;
@@ -4371,7 +4426,7 @@ window.LevelObject = class LevelObject {
     this._sections[nextSection] ||= [];
     if (!this._sections[nextSection].includes(sprite)) this._sections[nextSection].push(sprite);
     sprite._eeSectionIndex = nextSection;
-    this._colorDirty = true;
+    this._queueColorForSpriteMove(prevSection, nextSection, sprite);
     if (this._flatDepth) {
       this._placeFlatSprite(sprite, this._isFlatSectionShown(nextSection));
       return;
@@ -4772,29 +4827,230 @@ window.LevelObject = class LevelObject {
   _applyGroupTransforms(groupIds) {
     if (this._deferGroupTransforms && groupIds === this._pendingTransformGroups) return;
     if (!groupIds.size) return;
-    const sprites = this._transformSpriteScratch || (this._transformSpriteScratch = new Set());
-    const colliders = this._transformColliderScratch || (this._transformColliderScratch = new Set());
-    sprites.clear();
-    colliders.clear();
+    if (!this._comboTable || this._comboBuiltVersion !== this._groupLayoutVersion) this._rebuildGroupCombos();
+    const byGroup = this._comboTable.byGroup;
+    const touched = this._comboTouchScratch || (this._comboTouchScratch = new Set());
+    touched.clear();
     for (const gid of groupIds) {
-      const groupSprites = this._dedupeGroupList("_groupSpriteDedupe", this._groupSprites?.[gid]);
-      if (groupSprites) for (const spr of groupSprites) sprites.add(spr);
-      const groupColliders = this._dedupeGroupList("_groupColliderDedupe", this._groupColliders?.[gid]);
-      if (groupColliders) for (const col of groupColliders) colliders.add(col);
+      const linked = byGroup.get(gid);
+      if (!linked) continue;
+      for (let i = 0; i < linked.length; i++) touched.add(linked[i]);
     }
+    if (!touched.size) return;
     const centerCache = this._groupCenterScratch || (this._groupCenterScratch = new Map());
     centerCache.clear();
     this._groupCenterCache = centerCache;
     try {
-      for (const spr of sprites) this._applyGroupedSpriteTransform(spr);
-      for (const col of colliders) this._applyGroupedColliderTransform(col);
+      for (const combo of touched) {
+        this._refreshComboState(combo);
+        if (combo.sprites.length) this._moveComboSprites(combo);
+        if (combo.colliders.length) this._moveComboColliders(combo);
+      }
     } finally {
       this._groupCenterCache = null;
-      sprites.clear();
-      colliders.clear();
+      touched.clear();
     }
   }
 
+  _rebuildGroupCombos() {
+    const combos = [];
+    const byKey = new Map();
+    const links = new Map();
+    const spriteOwner = new Map();
+    const colliderOwner = new Map();
+    const comboFor = (obj) => {
+      const ids = this._getObjectGroupIds(obj);
+      const key = ids.join(",");
+      let combo = byKey.get(key);
+      if (!combo) {
+        combo = { ids, sprites: [], colliders: [], steps: [], mx: 0, my: 0, spin: false, rotAdd: 0, rotAddDeg: 0 };
+        byKey.set(key, combo);
+        combos.push(combo);
+      }
+      return combo;
+    };
+    const link = (gid, combo) => {
+      let set = links.get(gid);
+      if (!set) {
+        set = new Set();
+        links.set(gid, set);
+      }
+      set.add(combo);
+    };
+    for (const key in this._groupSprites) {
+      const gid = Number(key);
+      const list = this._dedupeGroupList("_groupSpriteDedupe", this._groupSprites[key]);
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const spr = list[i];
+        let combo = spriteOwner.get(spr);
+        if (!combo) {
+          combo = comboFor(spr);
+          spriteOwner.set(spr, combo);
+          combo.sprites.push(spr);
+        }
+        link(gid, combo);
+      }
+    }
+    for (const key in this._groupColliders) {
+      const gid = Number(key);
+      const list = this._dedupeGroupList("_groupColliderDedupe", this._groupColliders[key]);
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const col = list[i];
+        let combo = colliderOwner.get(col);
+        if (!combo) {
+          combo = comboFor(col);
+          colliderOwner.set(col, combo);
+          combo.colliders.push(col);
+        }
+        link(gid, combo);
+      }
+    }
+    const byGroup = new Map();
+    for (const [gid, set] of links) byGroup.set(gid, [...set]);
+    this._comboTable = { combos, byGroup };
+    this._comboBuiltVersion = this._groupLayoutVersion;
+  }
+
+  _refreshComboState(combo) {
+    const ids = combo.ids;
+    const offsets = this._groupOffsets;
+    const rotations = this._groupRotations;
+    const steps = combo.steps;
+    steps.length = 0;
+    let mx = 0;
+    let my = 0;
+    let rotAdd = 0;
+    let rotAddDeg = 0;
+    let spin = false;
+    for (let i = 0; i < ids.length; i++) {
+      const gid = ids[i];
+      const off = offsets ? offsets[gid] : null;
+      if (off) {
+        mx += Number(off.x) || 0;
+        my += Number(off.y) || 0;
+      }
+      const rot = rotations ? rotations[gid] : null;
+      if (!rot || rot.totalRad === 0) continue;
+      spin = true;
+      if (!rot.lockRotation) {
+        rotAdd += rot.totalRad;
+        rotAddDeg += rot.totalRad * 180 / Math.PI;
+      }
+      if (rot.centerGroupId > 0) {
+        const center = this._getGroupCenter(rot.centerGroupId);
+        steps.push(center.cx, center.cy, rot.totalRad, Math.cos(rot.totalRad), Math.sin(rot.totalRad));
+      }
+    }
+    combo.mx = mx;
+    combo.my = my;
+    combo.spin = spin;
+    combo.rotAdd = rotAdd;
+    combo.rotAddDeg = rotAddDeg;
+  }
+
+  _moveComboSprites(combo) {
+    const list = combo.sprites;
+    const steps = combo.steps;
+    const stepEnd = steps.length;
+    const spin = combo.spin;
+    const rotAdd = combo.rotAdd;
+    const cosD = spin ? Math.cos(rotAdd) : 1;
+    const sinD = spin ? Math.sin(rotAdd) : 0;
+    const mx = combo.mx;
+    const my = combo.my;
+    for (let i = 0; i < list.length; i++) {
+      const spr = list[i];
+      if (!spr || !spr.active) continue;
+      const startX = spr._eeInitialWorldX !== undefined ? spr._eeInitialWorldX : (spr._origWorldX ?? spr.x);
+      const startY = spr._eeInitialBaseY !== undefined ? spr._eeInitialBaseY : (spr._origBaseY ?? spr.y);
+      let finalX = startX + mx;
+      let finalY = startY + my;
+      for (let k = 0; k < stepEnd; k += 5) {
+        const dx = finalX - steps[k];
+        const dy = finalY - steps[k + 1];
+        finalX = steps[k] + dx * steps[k + 3] - dy * steps[k + 4];
+        finalY = steps[k + 1] + dx * steps[k + 4] + dy * steps[k + 3];
+      }
+      if (!spr._beastManaged) {
+        let visX = spr._eeVisOffX || 0;
+        let visY = spr._eeVisOffY || 0;
+        if (spin && (visX || visY)) {
+          const rvx = visX * cosD - visY * sinD;
+          visY = visX * sinD + visY * cosD;
+          visX = rvx;
+        }
+        spr.x = finalX + visX;
+        spr.y = finalY + visY;
+        if (spin) spr.rotation = (spr._eeInitialRotationRad !== undefined ? spr._eeInitialRotationRad : 0) + rotAdd;
+      }
+      spr._eeWorldX = finalX;
+      spr._eeBaseY = finalY;
+      if (spr._eeSectionIndex !== this._getSectionIndexForWorldX(finalX)) this._refreshSpriteSection(spr);
+      if (spr._coinWorldX !== undefined) spr._coinWorldX = spr.x / 2;
+      if (spr._coinWorldY !== undefined) spr._coinWorldY = (460 - spr.y) / 2;
+    }
+  }
+
+  _moveComboColliders(combo) {
+    const list = combo.colliders;
+    const steps = combo.steps;
+    const stepEnd = steps.length;
+    const spin = combo.spin;
+    const mx = combo.mx;
+    const my = combo.my;
+    const flipped = this._comboColliderSteps || (this._comboColliderSteps = []);
+    flipped.length = 0;
+    for (let k = 0; k < stepEnd; k += 5) {
+      flipped.push(steps[k], this._screenYToCollisionY(steps[k + 1]), Math.cos(-steps[k + 2]), Math.sin(-steps[k + 2]));
+    }
+    const flippedEnd = flipped.length;
+    for (let i = 0; i < list.length; i++) {
+      const col = list[i];
+      if (!col) continue;
+      const startX = col._eeInitialBaseX !== undefined ? col._eeInitialBaseX : (col._origBaseX ?? col.x);
+      const startY = col._eeInitialBaseY !== undefined ? col._eeInitialBaseY : (col._origBaseY ?? col.y);
+      let finalX = startX + mx;
+      let finalY = startY - my;
+      for (let k = 0; k < flippedEnd; k += 4) {
+        const dx = finalX - flipped[k];
+        const dy = finalY - flipped[k + 1];
+        finalX = flipped[k] + dx * flipped[k + 2] - dy * flipped[k + 3];
+        finalY = flipped[k + 1] + dx * flipped[k + 3] + dy * flipped[k + 2];
+      }
+      col.x = finalX;
+      col.y = finalY;
+      col._baseX = finalX;
+      col._baseY = finalY;
+      if (spin) {
+        const rotDeg = (col._eeInitialRotationDegrees !== undefined ? col._eeInitialRotationDegrees : 0) + combo.rotAddDeg;
+        col.rotationDegrees = rotDeg;
+        col._baseRotationDegrees = rotDeg;
+        if (col._origRotationDegrees !== undefined) col._origRotationDegrees = rotDeg;
+      }
+      if (col._eeCollisionSectionIndex !== Math.max(0, Math.floor(finalX / 400))) this._refreshCollisionSection(col);
+    }
+  }
+
+  _queueColorForSpriteMove(prevSection, nextSection, sprite) {
+    const appliedLow = this._colorAppliedMin;
+    const appliedHigh = this._colorAppliedMax;
+    if (!(appliedLow >= 0) || !(this._visMinSec >= 0) || !this._visibleColorByChannel || !this._colorIndexStamp) {
+      this._colorDirty = true;
+      return;
+    }
+    const nowShown = nextSection >= this._visMinSec && nextSection <= this._visMaxSec;
+    const wasListed = prevSection >= appliedLow && prevSection <= appliedHigh;
+    if (!nowShown || wasListed) return;
+    const queue = this._colorEnterQueue || (this._colorEnterQueue = []);
+    if (queue.length > 4000) {
+      queue.length = 0;
+      this._colorDirty = true;
+      return;
+    }
+    queue.push(sprite);
+  }
 
   _getCombinedGroupOffset(obj, out = null) {
     const result = out || { x: 0, y: 0 };
@@ -5340,6 +5596,9 @@ window.LevelObject = class LevelObject {
 
   stepAlphaTriggers(dt) {
     let changed = this._alphaForceApply === true || this._alphaAppliedSrc !== this._groupOpacity;
+    let everything = changed;
+    const touched = this._alphaTouchedGroups || (this._alphaTouchedGroups = new Set());
+    touched.clear();
     let i = 0;
     while (i < this._activeAlphaTweens.length) {
       const anim = this._activeAlphaTweens[i];
@@ -5351,7 +5610,10 @@ window.LevelObject = class LevelObject {
 
       const newOpacity = anim.startOpacity + (trig.targetOpacity - anim.startOpacity) * progress;
       const clamped = Math.max(0, Math.min(1, newOpacity));
-      if (this._groupOpacity[trig.targetGroup] !== clamped) changed = true;
+      if (this._groupOpacity[trig.targetGroup] !== clamped) {
+        changed = true;
+        touched.add(String(trig.targetGroup));
+      }
       this._groupOpacity[trig.targetGroup] = clamped;
 
       if (progress >= 1) {
@@ -5362,19 +5624,35 @@ window.LevelObject = class LevelObject {
     }
 
     const glowMultiplier = this._getGlowAlphaMultiplier();
-    if (glowMultiplier !== this._alphaAppliedGlowMultiplier) changed = true;
+    if (glowMultiplier !== this._alphaAppliedGlowMultiplier) {
+      changed = true;
+      everything = true;
+    }
     if (!changed) return;
     this._alphaForceApply = false;
     this._alphaAppliedSrc = this._groupOpacity;
     this._alphaAppliedGlowMultiplier = glowMultiplier;
 
-    for (const gid in this._groupOpacity) {
+    const opacities = this._groupOpacity;
+    const pending = everything ? Object.keys(opacities) : Array.from(touched);
+    for (let p = 0; p < pending.length; p++) {
+      const gid = pending[p];
       const sprites = this._groupSprites[gid];
       if (!sprites) continue;
-      const op = this._groupOpacity[gid];
       for (const spr of sprites) {
         if (!spr || !spr.active) continue;
         if (spr._eeActive) continue;
+        let op = opacities[gid];
+        if (!everything) {
+          const owned = spr._eeGroups;
+          let top = -1;
+          if (owned) {
+            for (let k = 0; k < owned.length; k++) {
+              if (owned[k] > top && opacities[owned[k]] !== undefined) top = owned[k];
+            }
+          }
+          if (top >= 0) op = opacities[top];
+        }
         const baseAlpha = spr._eeOrigAlpha ?? 1;
         const targetAlpha = baseAlpha * op * (spr._eeIsGlowSprite ? glowMultiplier : 1) * (spr._eeApproachAlpha ?? 1);
         if (typeof spr.setAlpha === "function") spr.setAlpha(targetAlpha);
@@ -5701,6 +5979,15 @@ window.LevelObject = class LevelObject {
     this._followTriggerIdx = 0;
     this._activeFollowTweens = [];
     this._touchFollowTriggerActivated = new Set();
+  }
+
+  _activateToggleOrb(orb) {
+    const raw = orb?._raw || {};
+    this._executeToggleTrigger({
+      uid: orb._eeObjectId,
+      targetGroup: parseInt(raw[51] ?? raw["51"] ?? 0, 10),
+      activate: String(raw[56] ?? raw["56"] ?? "0") === "1"
+    });
   }
 
   _executeToggleTrigger(trig) {
@@ -6677,6 +6964,32 @@ window.LevelObject = class LevelObject {
     this._colorDirty = true;
   }
 
+  _advanceColorRefresh(tintSprite) {
+    let budget = 1500;
+    while (budget > 0) {
+      if (this._colorRefreshSec > this._visMaxSec) {
+        const loose = this._unsectionedColorSprites;
+        for (let i = 0; i < loose.length; i++) tintSprite(loose[i]);
+        this._colorRefreshActive = false;
+        return;
+      }
+      const section = this._sections[this._colorRefreshSec];
+      if (!section) {
+        this._colorRefreshSec++;
+        this._colorRefreshIdx = 0;
+        continue;
+      }
+      const end = Math.min(section.length, this._colorRefreshIdx + budget);
+      for (let j = this._colorRefreshIdx; j < end; j++) tintSprite(section[j]);
+      budget -= end - this._colorRefreshIdx;
+      this._colorRefreshIdx = end;
+      if (end >= section.length) {
+        this._colorRefreshSec++;
+        this._colorRefreshIdx = 0;
+      }
+    }
+  }
+
   _forEachVisibleColorSprite(callback) {
     for (let i = this._visMinSec; i <= this._visMaxSec; i++) {
       const section = this._sections[i];
@@ -6689,8 +7002,29 @@ window.LevelObject = class LevelObject {
 
   _colorsNeedApply(colorManager) {
     let dirty = this._colorDirty === true;
-    if (this._colorAppliedMin !== this._visMinSec || this._colorAppliedMax !== this._visMaxSec) dirty = true;
     let full = dirty;
+    const shiftSections = this._colorShiftSections || (this._colorShiftSections = []);
+    shiftSections.length = 0;
+    if (this._colorAppliedMin !== this._visMinSec || this._colorAppliedMax !== this._visMaxSec) {
+      dirty = true;
+      const oldMin = this._colorAppliedMin;
+      const oldMax = this._colorAppliedMax;
+      const newMin = this._visMinSec;
+      const newMax = this._visMaxSec;
+      const canSlide = !full
+        && this._visibleColorByChannel
+        && this._visibleColorStamp === this._colorIndexStamp
+        && oldMin >= 0 && newMin >= 0
+        && (this._colorSlideCount || 0) < 8;
+      if (canSlide) {
+        for (let i = newMin; i <= newMax; i++) {
+          if (i < oldMin || i > oldMax) shiftSections.push(i);
+        }
+      } else {
+        full = true;
+      }
+    }
+    if (this._colorEnterQueue && this._colorEnterQueue.length) dirty = true;
     const changed = this._colorChangedChannels || (this._colorChangedChannels = []);
     changed.length = 0;
     const lastHex = this._colorLastHex || (this._colorLastHex = {});
@@ -6712,10 +7046,12 @@ window.LevelObject = class LevelObject {
       }
     }
     this._colorFramesSinceApply = (this._colorFramesSinceApply || 0) + 1;
-    if (this._colorFramesSinceApply >= 30) {
-      dirty = true;
-      full = true;
+    if (this._colorFramesSinceApply >= 30 && !full && !this._colorRefreshActive) {
+      this._colorRefreshActive = true;
+      this._colorRefreshSec = this._visMinSec;
+      this._colorRefreshIdx = 0;
     }
+    if (this._colorRefreshActive) dirty = true;
     if (!this._visibleColorByChannel || this._visibleColorStamp !== this._colorIndexStamp) full = true;
     this._colorFullApply = full;
     return dirty;
@@ -6757,8 +7093,40 @@ window.LevelObject = class LevelObject {
           tintSprite(spr);
         }
       }
+      const adopt = (spr) => {
+        if (!spr || spr._eeTintStamp !== stamp || !spr.active) return;
+        const chans = spr._eeTintChannels;
+        for (let j = 0; j < chans.length; j++) {
+          const key = String(chans[j]);
+          (byChannel[key] || (byChannel[key] = [])).push(spr);
+        }
+        if (spr._SawColor !== undefined) {
+          const sawKey = String(spr._SawColor);
+          (byChannel[sawKey] || (byChannel[sawKey] = [])).push(spr);
+        }
+        tintSprite(spr);
+      };
+      const slid = this._colorShiftSections;
+      if (slid && slid.length) {
+        for (let i = 0; i < slid.length; i++) {
+          const section = this._sections[slid[i]];
+          if (!section) continue;
+          for (let j = 0; j < section.length; j++) adopt(section[j]);
+        }
+        this._colorSlideCount = (this._colorSlideCount || 0) + 1;
+        slid.length = 0;
+      }
+      const entering = this._colorEnterQueue;
+      if (entering && entering.length) {
+        for (let i = 0; i < entering.length; i++) adopt(entering[i]);
+        entering.length = 0;
+      }
+      if (this._colorRefreshActive) this._advanceColorRefresh(tintSprite);
       return;
     }
+    if (this._colorEnterQueue) this._colorEnterQueue.length = 0;
+    this._colorRefreshActive = false;
+    this._colorSlideCount = 0;
     const byChannel = {};
     const addTo = (chId, spr) => {
       const key = String(chId);
@@ -6890,6 +7258,8 @@ window.LevelObject = class LevelObject {
     const _0x29a51b = _0x2f36ed;
     const _0x548004 = _0x2f36ed + screenWidth;
     const _0x49c6d8 = _0x2f36ed + screenWidth / 2;
+    const calmMin = _0x29a51b + _0xa24372;
+    const calmMax = _0x548004 - _0xa24372;
     const _0x2d8f53 = Math.max(0, Math.floor((_0x29a51b - _0xa24372) / _0x221c93));
     const _0x2b19db = Math.min(this._sections.length - 1, Math.floor((_0x548004 + _0xa24372) / _0x221c93));
     for (let _0x1bd44f = _0x2d8f53; _0x1bd44f <= _0x2b19db; _0x1bd44f++) {
@@ -6901,6 +7271,7 @@ window.LevelObject = class LevelObject {
       const _0x8f9d56 = _0x20a3bb >= _0x29a51b + _0xa24372 && _0x20a3bb + _0x221c93 <= _0x548004 - _0xa24372;
       for (let _0x54aba7 = 0; _0x54aba7 < _0x2cff29.length; _0x54aba7++) {
         const effectSprite = _0x2cff29[_0x54aba7];
+        if (!effectSprite._eeActive && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
         if (_0x8f9d56) {
           if (effectSprite._eeActive) {
             effectSprite._eeActive = false;

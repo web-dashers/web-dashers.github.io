@@ -67119,6 +67119,20 @@ window.allobjects = function() {
     "default_z_order": 2,
     "editorFrame": "edit_ePlayerTouchBtn_001.png"
   },
+  "3644": {
+    "can_color": false,
+    "default_base_color_channel": 0,
+    "frame": "toggleRing_001.png",
+    "glow_frame": "toggleRing_glow_001.png",
+    "gridH": 1,
+    "gridW": 1,
+    "spritesheet": "GJ_GameSheet-uhd",
+    "type": "ring",
+    "z": 12,
+    "default_detail_color_channel": -1,
+    "default_z_layer": 3,
+    "default_z_order": 12
+  },
   "3645": {
     "can_color": false,
     "default_base_color_channel": 1004,

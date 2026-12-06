@@ -496,7 +496,8 @@ const ORB_PARTICLE_COLORS = {
   1333: 0xff6326,
   1594: 0x6cff6b,
   1704: 0x04ff04,
-  1751: 0xff00d2
+  1751: 0xff00d2,
+  3644: 0xff8c1a
 };
 class GameScene extends UIScene {
   constructor() {
