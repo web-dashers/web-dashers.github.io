@@ -5313,7 +5313,11 @@ if (this.p.isFlying || this.p.isUfo) {
       }
       if (!_broadPhaseHit && _colType === sBlockType && this.p.isDashing) {
         const _sReach = Math.abs(this.p.dashYVelocity || 0) + 2;
-        _broadPhaseHit = !(pieceWidth + _broadSize <= rotatedLeft) && !(pieceWidth - _broadSize >= rotatedRight) && !(playersY + _broadSize + _sReach <= rotatedTop) && !(playersY - _broadSize - _sReach >= rotatedBottom);
+        const _sMinX = gameObj.x - rotatedHalfWidth;
+        const _sMaxX = gameObj.x + rotatedHalfWidth;
+        const _sMinY = gameObj.y - rotatedHalfHeight;
+        const _sMaxY = gameObj.y + rotatedHalfHeight;
+        _broadPhaseHit = pieceWidth + _broadSize > _sMinX && pieceWidth - _broadSize < _sMaxX && playersY + _broadSize + _sReach > _sMinY && playersY - _broadSize - _sReach < _sMaxY;
       }
       if (_broadPhaseHit) {
         let left = gameObj.x - gameObj.w / 2;
