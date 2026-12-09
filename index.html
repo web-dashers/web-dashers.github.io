@@ -125,7 +125,13 @@
                     return nativeFetch(attemptInput, init).then(function (res) {
                         if (!res.ok && canRetry) return next();
                         if (!res.ok || isAudio) return accept(res);
-                        return res.clone().text().then(function (text) {
+                        var peek = res.clone().body;
+                        var peekReader = peek && peek.getReader();
+                        var firstChunk = peekReader ? peekReader.read().then(function (r) {
+                            peekReader.cancel().catch(function () {});
+                            return r.value ? new TextDecoder().decode(r.value.slice(0, 64)) : "";
+                        }) : Promise.resolve("");
+                        return firstChunk.then(function (text) {
                             if (!isBlockPage(text)) return accept(res);
                             if (canRetry) return next();
                             return new Response("-1", { status: 502 });
@@ -148,6 +154,7 @@
         })();
     </script>
     <script defer src="assets/scripts/utils/config.js?v=9"></script>
+    <script defer src="assets/scripts/utils/level-db.js?v=1"></script>
     <script defer src="assets/scripts/core/animations.js?v=2"></script>
     <script defer src="assets/scripts/core/triggers.js?v=3"></script>
     <script defer src="assets/scripts/core/level.js?v=66"></script>
@@ -155,7 +162,7 @@
     <script defer src="assets/scripts/core/audio.js?v=2"></script>
     <script defer src="assets/scripts/core/loading-screen.js?v=8"></script>
     <script defer src="assets/scripts/core/level-editor.js?v=7"></script>
-    <script defer src="assets/scripts/core/ui-scene.js?v=3"></script>
+    <script defer src="assets/scripts/core/ui-scene.js?v=4"></script>
     <script defer src="assets/scripts/core/game-scene.js?latest50"></script>
     <script defer src="assets/scripts/core/main.js?v=5"></script>
     <script>

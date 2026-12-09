@@ -297,10 +297,17 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             featured: !!lvl.featured,
             epic: lvl.epic || 0,
             savedAt: Date.now(),
-            levelString: (_globalMatches && window._onlineLevelString) || null,
             songOffset: (_globalMatches && window._onlineSongOffset) || 0
           });
           localStorage.setItem(_savedKey, JSON.stringify(_savedLevels));
+          if (_globalMatches && window._onlineLevelString) {
+            window.LevelDB.save(numericId, {
+              levelString: window._onlineLevelString,
+              officialSong: lvl.officialSong || 0,
+              customSongID: lvl.customSongID || "",
+              songOffset: window._onlineSongOffset || 0
+            }).catch(() => {});
+          }
         }
       } catch (_e) {}
     };
@@ -389,17 +396,53 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._makeBouncyButton(playBtn2, 1, async () => {
         if (playBtnLoading) return;
         playBtnLoading = true;
-        this._audio.stopMusic();
-        this._audio.playEffect("playSound_01", { volume: 1 });
         playBtn2.setTint(0x666666);
         playBtn2.disableInteractive();
+        let ring = null;
+        const drawRing = progress => {
+          if (!ring || !ring.scene) return;
+          const R = playBtn2.displayWidth / 2 * 0.95;
+          const band = (r1, r2, sweep, color, alpha) => {
+            const steps = Math.max(2, Math.ceil(sweep / (Math.PI * 2) * 120));
+            ring.fillStyle(color, alpha);
+            for (let i = 0; i < steps; i++) {
+              const a0 = -Math.PI / 2 + sweep * i / steps;
+              const a1 = -Math.PI / 2 + sweep * (i + 1) / steps;
+              const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+              ring.fillTriangle(c0 * r1, s0 * r1, c0 * r2, s0 * r2, c1 * r2, s1 * r2);
+              ring.fillTriangle(c0 * r1, s0 * r1, c1 * r2, s1 * r2, c1 * r1, s1 * r1);
+            }
+          };
+          ring.clear();
+          band(R, R * 1.096, Math.PI * 2, 0x000000, 0.45);
+          band(R * 1.177, R * 1.23, Math.PI * 2, 0x000000, 0.45);
+          if (progress > 0) band(R * 1.096, R * 1.177, Math.PI * 2 * Math.min(1, progress), 0x5aff0a, 1);
+        };
+        const setLoading = on => {
+          if (on && !ring && playBtn2.scene) {
+            ring = this.add.graphics({ x: playBtn2.x, y: playBtn2.y }).setScrollFactor(0).setDepth(505);
+            this._playOverlayObjects.push(ring);
+            drawRing(0);
+          } else if (!on && ring) {
+            if (ring.scene) ring.destroy();
+            ring = null;
+          }
+        };
 
         let started = false;
         try {
-          started = await this._playSelectedOnlineLevel(lvl);
+          started = await this._playSelectedOnlineLevel(lvl, {
+            loading: setLoading,
+            progress: drawRing,
+            start: () => {
+              this._audio.stopMusic();
+              this._audio.playEffect("playSound_01", { volume: 1 });
+            }
+          });
         } catch (err) {
           console.warn("Failed to start selected online level", err);
         }
+        if (!started) setLoading(false);
 
         if (!started && playBtn2.scene) {
           playBtnLoading = false;
@@ -504,6 +547,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             sl => String(sl.id).replace(/^online_/, "") !== id
           );
           localStorage.setItem(savedKey, JSON.stringify(updatedLevels));
+          window.LevelDB.delete(id).catch(() => {});
         } catch (err) {
           console.warn("Failed to delete:", err);
           return;
@@ -677,7 +721,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         }
       });
     };
-    this._playSelectedOnlineLevel = async (lvl) => {
+    this._playSelectedOnlineLevel = async (lvl, hooks = {}) => {
       if (!lvl || !lvl.id) return false;
 
       let _cachedLevelString = null;
@@ -695,6 +739,22 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           _cachedSongOffset = _cached.songOffset || _cachedSongOffset;
         }
       } catch(_e) {}
+      if (!_cachedLevelString) {
+        try {
+          const _stored = await window.LevelDB.load(lvl.id);
+          if (_stored && _stored.levelString) {
+            _cachedLevelString = _stored.levelString;
+            _cachedCustomSongID = _stored.customSongID || _cachedCustomSongID;
+            _cachedOfficialSong = _stored.officialSong || _cachedOfficialSong;
+            _cachedSongOffset = _stored.songOffset || _cachedSongOffset;
+          }
+        } catch(_e) {}
+      }
+
+      const _earlySongID = String(_cachedCustomSongID || "").trim();
+      const _songChecked = !!_earlySongID && _earlySongID !== "0";
+      if (_songChecked && !(await window.SongDB.isDownloaded(_earlySongID)) && !(await this._askPlayWithoutSong())) return false;
+      hooks.start?.();
 
       if (_cachedLevelString) {
         const isCustomSong = !!_cachedCustomSongID && _cachedCustomSongID !== "0";
@@ -739,13 +799,34 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
       if (!PROXY_BASE) { console.warn("Play online level: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return false; }
       try {
+        hooks.loading?.(true);
         const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
         });
         if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        const rawResponse = await res.text();
+        let rawResponse;
+        if (res.body && hooks.progress) {
+          const total = Number(res.headers.get("X-Body-Length")) || 0;
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.length;
+            hooks.progress(total ? received / total : 1 - Math.exp(-received / 200000));
+          }
+          const all = new Uint8Array(received);
+          let at = 0;
+          for (const c of chunks) { all.set(c, at); at += c.length; }
+          rawResponse = new TextDecoder().decode(all);
+          hooks.progress(1);
+        } else {
+          rawResponse = await res.text();
+        }
         if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) return false;
 
         const lvlParts = rawResponse.split("#")[0].split(":");
@@ -758,25 +839,22 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         const isCustomSong = !!customSongID && customSongID !== "0";
         const offset = parseFloat(m["45"] || "0") || 0;
 
+        if (levelString) {
+          try {
+            await window.LevelDB.save(lvl.id, { levelString, officialSong, customSongID, songOffset: offset });
+          } catch(_e) {}
+        }
+        if (isCustomSong && !_songChecked && !(await window.SongDB.isDownloaded(customSongID))) {
+          hooks.loading?.(false);
+          if (!(await this._askPlayWithoutSong())) return false;
+        }
+
         window._onlineLevelId = "online_" + lvl.id;
         window._onlineLevelString = levelString;
         window._onlineLevelName = lvl.name || "Online Level";
         window._onlineSongOffset = offset;
         window._onlineSongBuffer = null;
         window._onlineSongKey = null;
-
-        try {
-          const _savedKey = "gd_saved_online_levels";
-          const _all = JSON.parse(localStorage.getItem(_savedKey) || "[]");
-          const _numId = String(lvl.id).replace(/^online_/, "");
-          const _idx = _all.findIndex(sl => String(sl.id).replace(/^online_/, "") === _numId);
-          if (_idx !== -1 && !_all[_idx].levelString) {
-            _all[_idx].levelString = levelString;
-            _all[_idx].officialSong = officialSong;
-            _all[_idx].songOffset = offset;
-            localStorage.setItem(_savedKey, JSON.stringify(_all));
-          }
-        } catch(_e) {}
 
         let songKey = (window.allLevels && window.allLevels[officialSong]) ? window.allLevels[officialSong][0] : `ng_song_${customSongID}`;
         let songArtist = "Unknown";
@@ -800,14 +878,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
               songArtist = (ngMap["4"] || "Unknown").replace(/:$/, "").trim();
               songTitle = (ngMap["2"] || "").trim() || null;
             }
-            let arrayBuf = await window.SongDB.load(customSongID);
-            if (!arrayBuf) {
-              const audioRes = await window.fetchSongById(customSongID, {}, decodeURIComponent((ngMap["10"] || "").trim()) || null);
-              if (audioRes && audioRes.ok) {
-                arrayBuf = await audioRes.arrayBuffer();
-                await window.SongDB.save(customSongID, arrayBuf);
-              }
-            }
+            const arrayBuf = await window.SongDB.load(customSongID);
             if (arrayBuf) {
               const decoded = await audioCtx.decodeAudioData(arrayBuf);
               window._onlineSongBuffer = decoded;
@@ -6417,6 +6488,55 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._howToPlayPopup = null;
     }
   }
+  _askPlayWithoutSong() {
+    return new Promise(resolve => {
+      const xPos = screenWidth / 2;
+      const centerY = screenHeight / 2;
+      const root = this.add.container(0, 0).setScrollFactor(0).setDepth(1000);
+      root.add(this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255).setInteractive());
+      const box = this.add.container(xPos, centerY).setScale(0);
+      root.add(box);
+      const W = 620, H = 367;
+      const corner = this.textures.get("square01_001").source[0].width * 0.325;
+      box.add(this._drawScale9(0, 0, W, H, "square01_001", corner, 0xffffff, 1));
+      box.add(this.add.bitmapText(0, -H / 2 + 55, "goldFont", "No Song", 46).setOrigin(0.5));
+      const lines = [
+        [["This level uses a ", "#ffffff"], ["custom song", "#60abef"], [" that has", "#ffffff"]],
+        [["not been ", "#ffffff"], ["downloaded", "#40e348"], [" yet.", "#ffffff"]],
+        [["Do you want to play without music?", "#ffffff"]],
+        [["Download by using the bar below", "#ffff00"]]
+      ];
+      lines.forEach((segs, i) => {
+        const y = -H / 2 + 110 + i * 42;
+        const parts = segs.map(([text, color]) => this.add.text(0, y, text, { fontFamily: "Arial", fontSize: "30px", color }).setOrigin(0, 0.5));
+        let x = -parts.reduce((w, p) => w + p.width, 0) / 2;
+        for (const p of parts) {
+          p.x = x;
+          x += p.width;
+          box.add(p);
+        }
+      });
+      const close = play => {
+        root.destroy();
+        resolve(play);
+      };
+      const button = (x, label, w, play) => {
+        const group = this.add.container(x, H / 2 - 57);
+        const border = this.textures.get("GJ_button01").source[0].width * 0.3;
+        group.add(this._drawScale9(0, 0, w, 60, "GJ_button01", border, 0xffffff, 1));
+        const hit = this.add.rectangle(0, 0, w, 60).setInteractive();
+        group.add(hit);
+        group.add(this.add.bitmapText(-2, -3, "goldFont", label, 50).setOrigin(0.5, 0.5));
+        box.add(group);
+        hit.on("pointerdown", () => { group._pressed = true; this.tweens.killTweensOf(group); this.tweens.add({ targets: group, scaleX: 1.26, scaleY: 1.26, duration: 300, ease: "Bounce.Out" }); });
+        hit.on("pointerout", () => { if (group._pressed) { group._pressed = false; this.tweens.killTweensOf(group); this.tweens.add({ targets: group, scaleX: 1, scaleY: 1, duration: 400, ease: "Bounce.Out" }); } });
+        hit.on("pointerup", () => { if (group._pressed) { group._pressed = false; this.tweens.killTweensOf(group); close(play); } });
+      };
+      button(-97, "Cancel", 220, false);
+      button(128, "Play", 160, true);
+      this.tweens.add({ targets: box, scale: { from: 0, to: 1 }, duration: 660, ease: "Elastic.Out", easeParams: [1, 0.6] });
+    });
+  }
   _buildNewgroundsPopup() {
     if (this._newgroundsPopup || window.levelID) return;
     const xPos = screenWidth / 2;
@@ -11104,6 +11224,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     objects.push(refreshBtn);
     this._makeBouncyButton(refreshBtn, 1, () => {
       try { localStorage.removeItem("gd_saved_online_levels"); } catch(_e) {}
+      window.LevelDB.clear().catch(() => {});
       savedLevelData = [];
       currentPage = 0;
       scrollOffsetY = 0;
