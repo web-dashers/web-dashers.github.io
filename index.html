@@ -62,6 +62,38 @@
             function isBlockPage(text) {
                 return /^\s*</.test(text) || /^error code/i.test(text);
             }
+            var SONG_INFO_KEY = "gdSongInfoCache";
+            var songInfoCache = {};
+            try { songInfoCache = JSON.parse(localStorage.getItem(SONG_INFO_KEY) || "{}") || {}; } catch (e) {}
+            var songInfoMissing = {};
+            var songInfoPending = {};
+            function songInfoResponse(text, status) {
+                return new Response(text, { status: status, headers: { "Content-Type": "text/plain" } });
+            }
+            function cachedSongInfo(id, load) {
+                if (songInfoCache[id]) return Promise.resolve(songInfoResponse(songInfoCache[id], 200));
+                if (songInfoMissing[id]) return Promise.resolve(songInfoResponse(songInfoMissing[id], 200));
+                if (!songInfoPending[id]) {
+                    songInfoPending[id] = load().then(function (res) {
+                        return res.text().then(function (text) {
+                            delete songInfoPending[id];
+                            if (res.ok && /^1~\|~/.test(text)) {
+                                songInfoCache[id] = text;
+                                var ids = Object.keys(songInfoCache);
+                                if (ids.length > 500) delete songInfoCache[ids[0]];
+                                try { localStorage.setItem(SONG_INFO_KEY, JSON.stringify(songInfoCache)); } catch (e) {}
+                            } else if (res.ok && /^-[12]$/.test(text.trim())) {
+                                songInfoMissing[id] = text;
+                            }
+                            return { text: text, status: res.status };
+                        });
+                    }, function (err) {
+                        delete songInfoPending[id];
+                        throw err;
+                    });
+                }
+                return songInfoPending[id].then(function (r) { return songInfoResponse(r.text, r.status); });
+            }
             window.fetch = function (input, init) {
                 var isRequestObj = (typeof Request !== "undefined") && (input instanceof Request);
                 var url = isRequestObj ? input.url : input;
@@ -108,6 +140,9 @@
                         throw lastError;
                     });
                 }
+                var songBody = !isRequestObj && init && typeof init.body === "string" && url.indexOf("getGJSongInfo.php") !== -1 ? init.body : null;
+                var songMatch = songBody && /(?:^|&)songID=(\d+)/.exec(songBody);
+                if (songMatch) return cachedSongInfo(songMatch[1], function () { return tryHost(activeIndex); });
                 return tryHost(activeIndex);
             };
         })();
