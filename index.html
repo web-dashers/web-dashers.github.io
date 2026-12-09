@@ -35,8 +35,10 @@
     <!-- workerssdsss nwo-->
     <script>
         (function () {
+            var NETLIFY_RELAY = "https://sunny-tulumba-d315c6.netlify.app";
             var GD_PROXY_HOSTS = [
                 "https://ishy-gd-proxy.ishanarunraj.workers.dev",
+                NETLIFY_RELAY,
                 "https://gd-proxy.webdashers.workers.dev",
                 "https://gd-proxy-v2.theblehlollipop.workers.dev/",
                 "https://webdashers.tungfallback.workers.dev/"
@@ -44,6 +46,7 @@
             window._gdProxyUrl = GD_PROXY_HOSTS[0];
             window._gdProxyHosts = GD_PROXY_HOSTS;
             var activeIndex = 0;
+            var fallbackSince = 0;
             var nativeFetch = window.fetch.bind(window);
             function matchingHost(url) {
                 for (var i = 0; i < GD_PROXY_HOSTS.length; i++) {
@@ -57,6 +60,11 @@
                 var cleanNew = newHost.replace(/\/$/, "");
                 var path = url.slice(cleanOld.length);
                 if (path.indexOf('/') !== 0) path = '/' + path;
+                if (newHost === NETLIFY_RELAY) {
+                    var page = path.replace(/^\/+/, "").split("?")[0];
+                    if (!/^[A-Za-z0-9]+\.php$/.test(page)) return cleanNew + "/blocked";
+                    return cleanNew + "/edge-relay?page=" + page;
+                }
                 return cleanNew + path;
             }
             function isBlockPage(text) {
@@ -117,6 +125,7 @@
                         return tryHost((hostIndex + 1) % GD_PROXY_HOSTS.length);
                     }
                     function accept(res) {
+                        if (hostIndex !== activeIndex) fallbackSince = Date.now();
                         activeIndex = hostIndex;
                         window._gdProxyUrl = host;
                         return res;
@@ -146,6 +155,7 @@
                         throw lastError;
                     });
                 }
+                if (activeIndex !== 0 && Date.now() - fallbackSince > 300000) activeIndex = 0;
                 var songBody = !isRequestObj && init && typeof init.body === "string" && url.indexOf("getGJSongInfo.php") !== -1 ? init.body : null;
                 var songMatch = songBody && /(?:^|&)songID=(\d+)/.exec(songBody);
                 if (songMatch) return cachedSongInfo(songMatch[1], function () { return tryHost(activeIndex); });
