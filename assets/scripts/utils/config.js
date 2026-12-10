@@ -156,6 +156,7 @@ let screenWidth = 1138;
 const screenHeight = 640;
 const a = 60;
 const o = 180;
+const levelBgOffset = 200;
 let centerX = screenWidth / 2 - 150;
 function l(newWidth) {
   screenWidth = newWidth;

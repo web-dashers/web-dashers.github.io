@@ -684,13 +684,22 @@ if (!allObjects[1331]) {
   };
 }
 const _speedPortalIds = [200, 201, 202, 203, 1334];
+const _speedPortalParticleColors = {
+  200: 0xffa500,
+  201: 0x00bfff,
+  202: 0x00ff00,
+  203: 0xff00ff,
+  1334: 0xff3333
+};
 for (const _spId of _speedPortalIds) {
-  if (!allObjects[_spId] || allObjects[_spId].type !== "speed") {
-    allObjects[_spId] = Object.assign({
-      gridW: 1,
-      gridH: 1,
-    }, allObjects[_spId] || {}, { type: "speed" });
-  }
+  allObjects[_spId] = Object.assign({
+    gridW: 1,
+    gridH: 1,
+  }, allObjects[_spId] || {}, {
+    type: "speed",
+    portalParticle: true,
+    portalParticleColor: _speedPortalParticleColors[_spId]
+  });
 }
 
 const GD_SPEED_PIXELS_PER_SECOND = {
@@ -976,7 +985,59 @@ window.LevelObject = class LevelObject {
   _breakblock(linkedObjectId) {
     if (!Number.isInteger(linkedObjectId)) return false;
 
+    const brokenCollider = (this.objects || []).find(collider => collider?._eeObjectId === linkedObjectId);
     const spriteList = this.objectSprites?.[linkedObjectId];
+    if (brokenCollider && !window.enableLDM && !window.isEditor && !this._scene?._editorPlaytestActive) {
+      const sourceSprite = spriteList?.find(sprite => sprite && !sprite._eeIsGlowSprite);
+      const debriscolor = sourceSprite?.tintTopLeft ?? 0xffffff;
+      const debrisX = brokenCollider.x;
+      const debrisY = b(brokenCollider.y) + 5;
+      const debrisCount = 6 + Math.floor(Math.random() * 5);
+      const debris = this._scene.add.particles(debrisX, debrisY, "GJ_WebSheet", {
+        frame: "square.png",
+        lifespan: { min: 300, max: 450 },
+        speed: 0,
+        scale: { start: 0.89, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        gravityY: 850,
+        tint: debriscolor,
+        blendMode: Phaser.BlendModes.ADD,
+        frequency: -1,
+        maxParticles: 10,
+        emitting: false,
+        emitZone: {
+          type: "random",
+          source: new Phaser.Geom.Rectangle(-8, -2, 16, 4)
+        },
+        emitCallback: particle => {
+          const direction = Math.random() < 0.5 ? -1 : 1;
+          const scale = 0.43 + Math.random() * 0.52;
+          particle.y += (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random());
+          particle.velocityX = direction * (55 + Math.random() * 90);
+          particle.velocityY = -(70 + Math.random() * 90);
+          particle.scaleX = scale;
+          particle.scaleY = scale;
+        }
+      });
+      debris.setDepth(14);
+      debris._eeLayer = 2;
+      debris._eeWorldX = debrisX;
+      debris._eeBaseY = debrisY;
+      this._addToSection(debris);
+      debris.once("complete", () => debris.destroy());
+      debris.explode(debrisCount);
+
+      const innerDebrisCount = 10 + Math.floor(Math.random() * 5);
+      this._spawnParticleBurst(
+        debrisX,
+        debrisY,
+        debriscolor,
+        brokenCollider.w,
+        brokenCollider.h,
+        innerDebrisCount
+      );
+    }
+
     if (Array.isArray(spriteList)) {
       for (const sprite of [...spriteList]) {
         if (!sprite) continue;
@@ -1060,6 +1121,55 @@ window.LevelObject = class LevelObject {
     }
 
     return true;
+  }
+
+  _spawnParticleBurst(worldX, baseY, tint, width, height, count, options = {}) {
+    if (window.enableLDM || window.isEditor || this._scene?._editorPlaytestActive) return null;
+
+    const yJitter = options.yJitter ?? 2;
+    const speedMin = options.speedMin ?? 65;
+    const speedRange = options.speedRange ?? 65;
+    const jumpBoost = options.jumpBoost ?? 25;
+    const debris = this._scene.add.particles(worldX, baseY, "GJ_WebSheet", {
+      frame: "square.png",
+      lifespan: { min: 350, max: 500 },
+      speed: 0,
+      scale: { start: 0.7, end: 0 },
+      alpha: { start: 0.8, end: 0 },
+      gravityY: 650,
+      tint,
+      blendMode: Phaser.BlendModes.ADD,
+      frequency: -1,
+      maxParticles: count,
+      emitting: false,
+      emitZone: {
+        type: "random",
+        source: new Phaser.Geom.Rectangle(
+          -Math.max(1, width) / 2,
+          -Math.max(1, height) / 2,
+          Math.max(1, width),
+          Math.max(1, height)
+        )
+      },
+      emitCallback: particle => {
+        particle.y += (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * (yJitter - 1));
+        const distance = Math.hypot(particle.x, particle.y) || 1;
+        const speed = speedMin + Math.random() * speedRange;
+        particle.velocityX = particle.x / distance * speed;
+        particle.velocityY = particle.y / distance * speed - jumpBoost;
+        const scale = 0.37 + Math.random() * 0.36;
+        particle.scaleX = scale;
+        particle.scaleY = scale;
+      }
+    });
+    debris.setDepth(14);
+    debris._eeLayer = 2;
+    debris._eeWorldX = worldX;
+    debris._eeBaseY = baseY;
+    this._addToSection(debris);
+    debris.once("complete", () => debris.destroy());
+    debris.explode(count);
+    return debris;
   }
 
   _resetremovedobjects() {
@@ -3283,6 +3393,7 @@ window.LevelObject = class LevelObject {
         sprite._coinWorldX = worldX;
         sprite._coinWorldY = worldY;
         sprite._coinBaseScale = sprite.scaleX || 1;
+        sprite._coinBaseAnimInterval = sprite._animInterval || 100;
         if (objectId === SECRET_COIN_OBJECT_ID) {
           sprite._secretCoinId = linkedObjectId;
           sprite._secretCoinSlot = secretCoinSlot;
@@ -3617,13 +3728,23 @@ window.LevelObject = class LevelObject {
   if (objectDef && objectDef.portalParticle && frameName && !window.enableLDM && !window.isEditor && !scene?._editorPlaytestActive) {
     const particleWorldX = worldX;
     const particleWorldY = b(worldY);
+    const isSpeedPortalParticle = objectDef.type === speedType;
+    const portalParticleW = (objectDef.gridW || 1) * a;
+    const portalParticleH = (objectDef.gridH || 1) * a;
     const radiusFactor = 2;
-    const particleX = particleWorldX - radiusFactor * 5;
+    const particleX = (isSpeedPortalParticle ? particleWorldX : particleWorldX - radiusFactor * 5) - 2;
     const particleY = particleWorldY;
     const portalRot = (levelObj.rot || 0) * Math.PI / 180;
 
     const source = {
       getRandomPoint: p => {
+        if (isSpeedPortalParticle) {
+          const localX = (Math.random() - 0.5) * portalParticleW;
+          const localY = (Math.random() - 0.5) * portalParticleH;
+          p.x = localX * Math.cos(portalRot) - localY * Math.sin(portalRot);
+          p.y = localX * Math.sin(portalRot) + localY * Math.cos(portalRot);
+          return p;
+        }
         const angle = (Math.random() * 190 + 85) * Math.PI / 180;
         const dist = radiusFactor * 20 + Math.random() * 40 * radiusFactor;
         const rx = Math.cos(angle) * dist;
@@ -3637,29 +3758,35 @@ window.LevelObject = class LevelObject {
     const maxDistance = 20;
     const particles = scene.add.particles(particleX, particleY, "GJ_WebSheet", {
       frame: "square.png",
-      lifespan: {
-        min: 200,
-        max: 1000
-      },
+      lifespan: isSpeedPortalParticle ? { min: 900, max: 1600 } : { min: 200, max: 1000 },
       speed: 0,
       scale: {
-        start: 0.75,
-        end: 0.125
+        start: 1.125,
+        end: isSpeedPortalParticle ? 0 : 0.35,
+        random: true
       },
       alpha: {
-        start: 0.5,
-        end: 0
+        start: 0.8,
+        end: 0.6,
+        random: true
       },
       tint: objectDef.portalParticleColor,
       blendMode: Phaser.BlendModes.ADD,
-      frequency: 20,
+      frequency: isSpeedPortalParticle ? -1 : 35,
       maxParticles: 0,
-      emitting: true,
+      emitting: !isSpeedPortalParticle,
       emitZone: {
         type: "random",
         source: source
       },
       emitCallback: particle => {
+        if (isSpeedPortalParticle) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 12 + Math.random() * 30;
+          particle.velocityX = Math.cos(angle) * speed;
+          particle.velocityY = Math.sin(angle) * speed;
+          return;
+        }
         const vx = -particle.x;
         const vy = -particle.y;
         const len = Math.sqrt(vx * vx + vy * vy) || 1;
@@ -3676,6 +3803,21 @@ window.LevelObject = class LevelObject {
     particles._eeBaseY = particleY;
     this._addToSection(particles);
     (this._cullableEmitters ||= []).push(particles);
+    if (isSpeedPortalParticle) {
+      let emissionTimer;
+      emissionTimer = scene.time.addEvent({
+        delay: 300,
+        loop: true,
+        callback: () => {
+          if (!particles.scene) {
+            emissionTimer.remove();
+            return;
+          }
+          if (!particles.active || scene._paused) return;
+          particles.explode(1 + Math.floor(Math.random() * 2));
+        }
+      });
+    }
   }
 
   if (objectDef) {
@@ -3969,11 +4111,54 @@ window.LevelObject = class LevelObject {
       this.objects.push(coinObj);
       hasCollisionEntry = true;
       this._addCollisionToSection(coinObj);
+      const isCompletedCoin = coinObj._secretCoinCompleted || coinObj._userCoinCompleted;
+      if (!window.isEditor && !scene?._editorPlaytestActive &&
+          (objectId === SECRET_COIN_OBJECT_ID || objectId === USER_COIN_OBJECT_ID) && !isCompletedCoin) {
+        const coinParticleOffsetY = coinH / 2 + 10;
+        const coinTint = objectId === SECRET_COIN_OBJECT_ID ? 0xffff00 : 0xd0d0d0;
+        const coinEmitter = scene.add.particles(worldX, b(worldY) + coinParticleOffsetY, "GJ_WebSheet", {
+          frame: "square.png",
+          lifespan: { min: 190, max: 350 },
+          speed: { min: 95, max: 155 },
+          angle: 90,
+          x: { min: -coinW * 0.23, max: coinW * 0.23 },
+          scale: { start: 0.74, end: 0.35 },
+          alpha: { start: 0.8, end: 0 },
+          gravityY: 320,
+          frequency: 45,
+          tint: coinTint,
+          blendMode: Phaser.BlendModes.ADD,
+          emitting: true
+        });
+        coinEmitter.setDepth(12);
+        coinEmitter._coinObjectId = linkedObjectId;
+        coinObj._coinParticleEmitter = coinEmitter;
+        coinObj._coinParticleOffsetY = coinParticleOffsetY;
+        const coinSprite = this.objectSprites[linkedObjectId]?.find(spr =>
+          spr?._coinWorldX !== undefined && spr._eeObjectId === linkedObjectId
+        );
+        if (coinSprite) {
+          coinSprite._coinParticleEmitter = coinEmitter;
+          coinSprite._coinParticleOffsetY = coinParticleOffsetY;
+          if (coinSprite.parentContainer) {
+            coinEmitter.setDepth((coinSprite.depth ?? 0) - 0.01);
+            const coinIndex = coinSprite.parentContainer.list.indexOf(coinSprite);
+            coinSprite.parentContainer.addAt(coinEmitter, Math.max(0, coinIndex));
+          } else {
+            this.topContainer.add(coinEmitter);
+          }
+        } else {
+          this.topContainer.add(coinEmitter);
+        }
+        coinEmitter.start();
+        coinEmitter.setVisible(true);
+      }
     } else if (objectDef.type === speedType) {
       const speedW = (objectDef.gridW || 1) * a * hitScaleX;
       const speedH = (objectDef.gridH || 1) * a * hitScaleY;
       const speedObj = new Collider(speedType, worldX, worldY, speedW, speedH, levelObj.rot || 0);
       speedObj.portalY = worldY;
+      speedObj.particleColor = objectDef.portalParticleColor;
 
       const speedMap = {
         200: SpeedPortal.HALF,
@@ -4127,7 +4312,7 @@ window.LevelObject = class LevelObject {
       },
       alpha: {
         start: 1,
-        end: 0
+        end: 1
       },
       tint: window.mainColor,
       blendMode: Phaser.BlendModes.ADD,
@@ -4572,10 +4757,38 @@ window.LevelObject = class LevelObject {
       if (em.active !== wantActive) em.active = wantActive;
     }
   }
+  _updateCoinParticleEmitters() {
+    for (const sprite of this._coinSprites) {
+      const emitter = sprite?._coinParticleEmitter;
+      if (!emitter || emitter._coinObjectId !== sprite._eeObjectId || emitter._coinParticleStopped) continue;
+      const targetContainer = sprite.parentContainer || this.topContainer;
+      if (emitter.parentContainer !== targetContainer) {
+        const coinIndex = targetContainer.list.indexOf(sprite);
+        if (coinIndex >= 0) targetContainer.addAt(emitter, coinIndex);
+        else targetContainer.add(emitter);
+      }
+      const emitterX = sprite.x;
+      const emitterY = sprite.y + (sprite._coinParticleOffsetY || 0);
+      const emitterAlpha = sprite.alpha ?? 1;
+      const emitterVisible = !!sprite.visible && !sprite._coinPickupActive && emitterAlpha > 0.01;
+      if (emitter.x !== emitterX || emitter.y !== emitterY) {
+        emitter.setPosition(emitterX, emitterY);
+      }
+      if (emitter._coinLastAlpha !== emitterAlpha) {
+        emitter.setAlpha(emitterAlpha);
+        emitter._coinLastAlpha = emitterAlpha;
+      }
+      if (emitter._coinLastVisible !== emitterVisible) {
+        emitter.setVisible(emitterVisible);
+        emitter._coinLastVisible = emitterVisible;
+      }
+    }
+  }
   updateVisibility(_0xa5f1e1) {
     if (window.isEditor) { this._dashVisualIndex = null; this._dashEmitterRange = null; }
     this.updateTriggerEditorVisuals();
     this._cullEmitters(_0xa5f1e1);
+    this._updateCoinParticleEmitters();
     if (!window.enableLDM) this._dashLdmTargets = null;
     if (window.enableLDM) {
       try {
@@ -7529,9 +7742,25 @@ window.LevelObject = class LevelObject {
     for (let _cs of this._coinSprites) {
       if (_cs) {
         this._scene?.tweens?.killTweensOf(_cs);
+        const emitter = _cs._coinParticleEmitter;
+        if (emitter) {
+          const isCompletedCoin = _cs._secretCoinCompleted || _cs._userCoinCompleted;
+          if (isCompletedCoin) {
+            emitter._coinParticleStopped = true;
+            emitter.stop();
+            emitter.setVisible(false).setAlpha(0);
+          } else if (emitter._coinParticleStopped) {
+            emitter._coinParticleStopped = false;
+            emitter.start();
+            emitter.setVisible(true).setAlpha(1);
+          }
+          emitter._coinLastVisible = undefined;
+          emitter._coinLastAlpha = undefined;
+        }
         _cs.setVisible(true);
         _cs.setAlpha(1);
         _cs.setScale(_cs._coinBaseScale || 1);
+        _cs._animInterval = _cs._coinBaseAnimInterval || 100;
         if (_cs._coinWorldY !== undefined) {
           _cs.y = b(_cs._coinWorldY);
         }
