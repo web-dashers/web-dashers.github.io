@@ -1,7 +1,125 @@
+const MENU_TRANSITION_DURATION = 250;
 class UIScene extends Phaser.Scene {
   constructor(config) {
     super(config);
   }
+ _createMenuFade() {
+ const fade = this.add.graphics().setScrollFactor(0).setDepth(1200).setAlpha(0);
+ fade.fillStyle(0x000000, 1).fillRect(0, 0, screenWidth, screenHeight);
+ return fade;
+ }
+ _fadeMenuOut(onCovered) {
+ const fade = this._createMenuFade();
+ this.tweens.add({
+ targets: fade, alpha: 1, duration: MENU_TRANSITION_DURATION, ease: "Linear",
+ onComplete: () => {
+ this._pendingMenuFade = fade;
+ onCovered();
+ if (fade._menuFadeTransferred) return;
+ this._pendingMenuFade = null;
+ this.tweens.add({
+ targets: fade, alpha: 0, duration: MENU_TRANSITION_DURATION, ease: "Linear",
+ onComplete: () => fade.destroy()
+ });
+ }
+ });
+ }
+ _fadeThroughBlack(onCovered = null) {
+ if (this._menuOpeningFromBlack) {
+ this._menuOpeningFromBlack = false;
+ const activeTransition = this._activeMenuTransition;
+ if (activeTransition?.fade?.active) {
+ this.tweens.killTweensOf(activeTransition.fade);
+ activeTransition.fade.destroy();
+ }
+ if (this._pendingMenuFade?.active) {
+ this.tweens.killTweensOf(this._pendingMenuFade);
+ this._pendingMenuFade.destroy();
+ }
+ this._activeMenuTransition = null;
+ this._pendingMenuFade = null;
+ onCovered?.();
+ return;
+ }
+ const activeTransition = this._activeMenuTransition;
+ if (activeTransition?.fade?.active) {
+ if (onCovered) activeTransition.callbacks.push(onCovered);
+ if (activeTransition.phase === "fadingOut") {
+ this.tweens.killTweensOf(activeTransition.fade);
+ activeTransition.fade.setAlpha(1);
+ activeTransition.phase = "covered";
+ this.time.delayedCall(0, activeTransition.reveal);
+ }
+ return;
+ }
+ const fade = this._createMenuFade();
+ const outgoingFade = this._pendingMenuFade;
+ if (outgoingFade?.active) {
+ this._pendingMenuFade = null;
+ this.tweens.killTweensOf(outgoingFade);
+ outgoingFade._menuFadeTransferred = true;
+ fade.destroy();
+ }
+ const existingObjects = new Set(this.children.list);
+ const incomingObjects = new Map();
+ const captureIncoming = () => {
+ for (const object of this.children.list) {
+ if (existingObjects.has(object) || object === fade || typeof object.setVisible !== "function") continue;
+ if (incomingObjects.has(object)) {
+ if (transition.phase === "fadingIn" || transition.phase === "covered") object.setVisible(false);
+ continue;
+ }
+ incomingObjects.set(object, object.visible);
+ object.setVisible(false);
+ }
+ };
+ const revealMenu = () => {
+ if (!transition.phase || transition.phase === "fadingOut") return;
+ transition.phase = "revealing";
+ while (transition.callbacks.length) transition.callbacks.shift()();
+ captureIncoming();
+ incomingObjects.forEach((visible, object) => {
+ if (object.active) object.setVisible(visible);
+ });
+ const transitionFade = outgoingFade?.active ? outgoingFade : fade;
+ transition.fade = transitionFade;
+ transition.phase = "fadingOut";
+ this.tweens.add({
+ targets: transitionFade, alpha: 0, duration: MENU_TRANSITION_DURATION, ease: "Linear",
+ onComplete: () => {
+ captureIncoming();
+ incomingObjects.forEach((visible, object) => {
+ if (object.active) object.setVisible(visible);
+ });
+ transitionFade.destroy();
+ if (this._activeMenuTransition === transition) this._activeMenuTransition = null;
+ }
+ });
+ };
+ const transition = {
+ fade: outgoingFade?.active ? outgoingFade : fade,
+ phase: "fadingIn",
+ callbacks: onCovered ? [onCovered] : [],
+ reveal: revealMenu,
+ captureIncoming
+ };
+ this._activeMenuTransition = transition;
+ this.time.delayedCall(0, () => {
+ captureIncoming();
+ if (outgoingFade?.active) {
+ transition.phase = "covered";
+ revealMenu();
+ } else {
+ this.tweens.add({
+ targets: fade, alpha: 1, duration: MENU_TRANSITION_DURATION, ease: "Linear",
+ onComplete: () => {
+ transition.phase = "covered";
+ revealMenu();
+ }
+ });
+ }
+ });
+ }
   _createMenuUI() {
     this._logo = this.add.image(0, 100, "GJ_WebSheet", "GJ_logo_001.png").setScrollFactor(0).setDepth(30).setScale(1.2);
     this._robLogo = this.add.image(110, 595, "GJ_WebSheet", "RobTopLogoBig_001.png").setScrollFactor(0).setDepth(30).setScale(0.525).setInteractive();
@@ -143,11 +261,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       const sw = screenWidth;
       const sh = screenHeight;
-
-      const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-      fadeIn.fillStyle(0x000000, 1);
-      fadeIn.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
+      this._fadeThroughBlack();
 
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(100);
       const gradientSteps = 80;
@@ -239,26 +353,22 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         } else if (isSearchButton) {
           btn.setInteractive();
           this._makeBouncyButton(btn, btnScale, () => {
-            this._closeCreatorMenu(true);
-            this._openSearchMenu();
+            this._openSearchMenu(() => this._closeCreatorMenu(true));
           }, () => true);
         } else if (isFeaturedButton) {
           btn.setInteractive();
           this._makeBouncyButton(btn, btnScale, () => {
-            this._closeCreatorMenu(true);
-            this._openOnlineLevelsScene({ type: 6 });
+            this._openOnlineLevelsScene({ type: 6 }, () => this._closeCreatorMenu(true));
           }, () => true);
         } else if (isEditorButton) {
           btn.setInteractive();
           this._makeBouncyButton(btn, btnScale, () => {
-            this._closeCreatorMenu(true);
-            this._openEditorMenu();
+            this._openEditorMenu(() => this._closeCreatorMenu(true));
           }, () => true);
         } else if (isSavedButton) {
           btn.setInteractive();
           this._makeBouncyButton(btn, btnScale, () => {
-            this._closeCreatorMenu(true);
-            this._openSavedLevelsScene();
+            this._openSavedLevelsScene(() => this._closeCreatorMenu(true));
           }, () => true);
         } else {
           btn.postFX.addColorMatrix().grayscale(1);
@@ -304,16 +414,12 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         }
       } catch (_e) {}
     };
-    this._openPlayMenu = (onBack = null) => {
+    this._openPlayMenu = (onBack = null, onCovered = null) => {
       if (this._playOverlay) return;
       const sw = screenWidth;
       const sh = screenHeight;
       this._playMenuBackTarget = onBack || (() => this._openCreatorMenu());
-
-      const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(600);
-      fadeIn.fillStyle(0x000000, 1);
-      fadeIn.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
+      this._fadeThroughBlack(onCovered);
 
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(500);
       const gradientSteps = 80;
@@ -664,17 +770,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._playOverlay = null;
       };
       if (silent) { destroy(); if (onComplete) onComplete(); return; }
-      const sw = screenWidth, sh = screenHeight;
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(600).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({
-        targets: fadeOut, alpha: 1, duration: 150, ease: "Linear",
-        onComplete: () => {
-          destroy();
-          if (onComplete) onComplete();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fadeOut.destroy() });
-        }
+      this._fadeMenuOut(() => {
+        destroy();
+        if (onComplete) onComplete();
       });
     };
     this._playSelectedOnlineLevel = async (lvl) => {
@@ -893,16 +991,13 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._showServerErrorPopup();
       }
     };
-    this._openEditorMenu = () => {
+    this._openEditorMenu = (onCovered = null) => {
         if (this._editorOverlay) return;
         const sw = screenWidth;
         const sh = screenHeight;
         const centerX = sw / 2;
 
-        const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-        fadeIn.fillStyle(0x000000, 1);
-        fadeIn.fillRect(0, 0, sw, sh);
-        this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
+        this._fadeThroughBlack(onCovered);
 
         const overlay = this.add.graphics().setScrollFactor(0).setDepth(100);
         const gradientSteps = 80;
@@ -1004,8 +1099,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                 const viewBtn = this.add.nineslice(tableX + tableW - 80, slotY, "GJ_button01", null, 115, 55, 24, 24, 24, 24).setScale(0.75).setInteractive().setScale(1.05);
                 const viewTxt = this.add.bitmapText(viewBtn.x - 2, viewBtn.y - 1, "bigFont", "View", 32).setOrigin(0.5).setScale(1.1);
                 this._makeCompositeBouncyButton(viewBtn, [viewBtn, viewTxt], 0.75, () => {
-                    this._closeEditorMenu(false);
-                    this._openLevelView(level);
+                    this._closeEditorMenu(false, () => this._openLevelView(level));
                 });
 
                 const rowObjects = [bgStripe, separator, nameTxt, revText, lenIcon, lenTxt, songIcon, songTxt, statusIcon, statusTxt, viewBtn, viewTxt];
@@ -1103,13 +1197,13 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         container.add(cornerBR);
         container.add(cornerBL);
 
-        const newBtnX = sw - 55;
-        const newBtnY = sh - 55;
+        const newBtnX = sw - 60;
+        const newBtnY = sh - 60;
         const newBtn = this.add.image(newBtnX, newBtnY, "GJ_GameSheet03", "GJ_newBtn_001.png")
-           .setScale(0.95)
+           .setScale(1)
             .setInteractive();
 
-          this._makeBouncyButton(newBtn, 0.95, () => {
+          this._makeBouncyButton(newBtn, 1, () => {
             const rawData = localStorage.getItem("created_levels");
             let createdLevels = rawData ? JSON.parse(rawData) : [];
 
@@ -1137,30 +1231,31 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             createdLevels.push(newLevel);
             localStorage.setItem("created_levels", JSON.stringify(createdLevels));
 
-            this._closeEditorMenu();
-            this._openLevelView(newLevel);
+            this._closeEditorMenu(false, () => this._openLevelView(newLevel));
 
             this._audio.playEffect("build_01");
         });
         container.add(newBtn);
 
-         const importBtn = this.add.image(60, newBtnY - 90, "GJ_GameSheet04", "GJ_importBtn_001.png").setScale(0.95).setInteractive();
-          this._makeBouncyButton(importBtn, 0.95, () => {
+         const importBtn = this.add.image(newBtnX - 1023, newBtnY - 100, "GJ_GameSheet04", "GJ_importBtn_001.png").setScale(1.05).setInteractive();
+          this._makeBouncyButton(importBtn, 1.05, () => {
             this._importGMD();
         });
         container.add(importBtn);
 
-        const uploadedlvls = this.add.image(60, newBtnY - 5, "GJ_GameSheet03", "GJ_myServerBtn_001.png").setScale(0.95);
-        this._applyLockedGray(uploadedlvls
-        );
+        const uploadedlvls = this.add.image(newBtnX - 1020, newBtnY + 5, "GJ_GameSheet03", "GJ_myServerBtn_001.png");
+        this._applyLockedGray(uploadedlvls);
         container.add(uploadedlvls);
 
-        const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_03_001.png")
+        const createdlistsBtn = this.add.image(newBtnX + 8, newBtnY - 112, "GJ_GameSheet03", "GJ_viewListsBtn_001.png").setScale(0.85);
+        this._applyLockedGray(createdlistsBtn);
+        container.add(createdlistsBtn);
+
+        const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png")
             .setScrollFactor(0).setDepth(104).setFlipX(true).setFlipY(true).setRotation(Math.PI).setInteractive();
 
         this._makeBouncyButton(backBtn, 1, () => {
-          this._closeEditorMenu();
-          this._openCreatorMenu();
+          this._closeEditorMenu(false, () => this._openCreatorMenu());
         });
 
         this._editorObjects = [overlay, blocker, container, backBtn, maskShape, {
@@ -1257,8 +1352,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                     createdLevels.push(newLevel);
                     localStorage.setItem("created_levels", JSON.stringify(createdLevels));
 
-                    this._closeEditorMenu(false);
-                    this._openLevelView(newLevel);
+                    this._closeEditorMenu(false, () => this._openLevelView(newLevel));
 
                 } catch (err) {
                     console.error("GMD Import Error:", err);
@@ -1373,214 +1467,219 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         return "local_" + (maxId + 1);
     };
     this._openLevelView = (level) => {
-        const sw = screenWidth;
-        const sh = screenHeight;
-        const centerX = sw / 2;
-        let storageWarningShown = false;
-        const saveToLS = (key, val) => {
-            const rawData = localStorage.getItem("created_levels");
-            let levels = rawData ? JSON.parse(rawData) : [];
-            const idx = levels.findIndex(l => l.createdId === level.createdId);
-            if (idx !== -1) {
-                levels[idx][key] = val;
-                try {
-                    window.gameCache.setItemWithQuotaRecovery("created_levels", JSON.stringify(levels));
-                    storageWarningShown = false;
-                } catch (err) {
-                    if (!storageWarningShown) {
-                        console.error("failed to save created level", err);
-                        alert("browser storage full. empty pls");
-                        storageWarningShown = true;
-                    }
-                }
-            }
-        };
-        const deleteLevel = () => {
-            if (!confirm(`Are you sure you want to delete ${level.levelName}?`)) return;
-            const rawData = localStorage.getItem("created_levels");
-            let levels = rawData ? JSON.parse(rawData) : [];
-            levels = levels.filter(l => l.createdId !== level.createdId);
-            localStorage.setItem("created_levels", JSON.stringify(levels));
-            cleanup();
-            this._openEditorMenu();
-        };
-        this._activeInput = null;
-        let cursorVisible = true;
+ const sw = screenWidth;
+ const sh = screenHeight;
+ const centerX = sw / 2;
+ const saveToLS = (key, val) => {
+ const rawData = localStorage.getItem("created_levels");
+ let levels = rawData ? JSON.parse(rawData) : [];
+ const idx = levels.findIndex(l => l.createdId === level.createdId);
+ if (idx !== -1) {
+ levels[idx][key] = val;
+ localStorage.setItem("created_levels", JSON.stringify(levels));
+ }
+ };
+ const deleteLevel = () => {
+ if (!confirm(`Are you sure you want to delete ${level.levelName}?`)) return;
+ const rawData = localStorage.getItem("created_levels");
+ let levels = rawData ? JSON.parse(rawData) : [];
+ levels = levels.filter(l => l.createdId !== level.createdId);
+ localStorage.setItem("created_levels", JSON.stringify(levels));
+ cleanup();
+ this._openEditorMenu();
+ };
+ this._activeInput = null;
+ let cursorVisible = true;
 
-        const blocker = this.add.zone(centerX, sh / 2, sw, sh)
-            .setOrigin(0.5).setDepth(101).setInteractive();
-        blocker.on('pointerdown', () => { this._activeInput = null; });
-        const overlay = this.add.graphics().setScrollFactor(0).setDepth(102);
-        const gradientSteps = 80;
-        for (let gi = 0; gi < gradientSteps; gi++) {
-            const t = gi / (gradientSteps - 1);
-            const r1 = Math.round(0x00 + (0x01 - 0x00) * t);
-            const g1 = Math.round(0x65 + (0x2c - 0x65) * t);
-            const b1 = Math.round(0xff + (0x71 - 0xff) * t);
-            const bandColor = (r1 << 16) | (g1 << 8) | b1;
-            overlay.fillStyle(bandColor, 1);
-            overlay.fillRect(0, Math.floor(gi * sh / gradientSteps), sw, Math.ceil(sh / gradientSteps) + 1);
-        }
+ const blocker = this.add.zone(centerX, sh / 2, sw, sh)
+ .setOrigin(0.5).setDepth(101).setInteractive();
+ blocker.on('pointerdown', () => { this._activeInput = null; });
+ const overlay = this.add.graphics().setScrollFactor(0).setDepth(102);
+ const gradientSteps = 80;
+ for (let gi = 0; gi < gradientSteps; gi++) {
+ const t = gi / (gradientSteps - 1);
+ const r1 = Math.round(0x00 + (0x01 - 0x00) * t);
+ const g1 = Math.round(0x65 + (0x2c - 0x65) * t);
+ const b1 = Math.round(0xff + (0x71 - 0xff) * t);
+ const bandColor = (r1 << 16) | (g1 << 8) | b1;
+ overlay.fillStyle(bandColor, 1);
+ overlay.fillRect(0, Math.floor(gi * sh / gradientSteps), sw, Math.ceil(sh / gradientSteps) + 1);
+ }
 
-        const container = this.add.container(0, 0).setDepth(150);
-        const boxWidth = sw * 0.6;
-        const cornerRad = 18;
+ const container = this.add.container(0, 0).setDepth(150);
+ const boxWidth = sw * 0.6;
+ const cornerRad = 18;
 
-        const nameY = 50;
-        const nameBox = this.add.graphics().setDepth(151).setInteractive(new Phaser.Geom.Rectangle(centerX - (boxWidth / 2), nameY - 28, boxWidth, 70), Phaser.Geom.Rectangle.Contains);
-        nameBox.fillStyle(0x000000, 0.3).fillRoundedRect(centerX - (boxWidth / 2), nameY - 28, boxWidth, 70, cornerRad);
-        const titleText = this.add.bitmapText(centerX, nameY + 5, "bigFont", level.levelName, 45).setOrigin(0.5).setDepth(152);
-        const titleCursor = this.add.bitmapText(0, nameY + 5, "bigFont", "|", 45).setOrigin(0, 0.5).setDepth(153).setVisible(false);
+ const nameY = 50;
+ const nameBox = this.add.graphics().setDepth(151).setInteractive(new Phaser.Geom.Rectangle(centerX - (boxWidth / 2), nameY - 28, boxWidth, 70), Phaser.Geom.Rectangle.Contains);
+ nameBox.fillStyle(0x000000, 0.3).fillRoundedRect(centerX - (boxWidth / 2), nameY - 28, boxWidth, 70, cornerRad);
+ const titleText = this.add.bitmapText(centerX, nameY + 5, "bigFont", level.levelName, 50).setOrigin(0.5).setDepth(152);
+ const titleCursor = this.add.bitmapText(0, nameY + 5, "bigFont", "|", 45).setOrigin(0, 0.5).setDepth(153).setVisible(false);
 
-        const descY = 180;
-        const descH = 120;
-        const descBox = this.add.graphics().setDepth(151).setInteractive(new Phaser.Geom.Rectangle(centerX - (boxWidth / 2), descY - (descH / 2), boxWidth, descH), Phaser.Geom.Rectangle.Contains);
-        descBox.fillStyle(0x000000, 0.3).fillRoundedRect(centerX - (boxWidth / 2), descY - (descH / 2), boxWidth, descH, cornerRad);
-        const descText = this.add.text(centerX, descY, level.description || "Description [Optional]", {
-            fontFamily: "Helvetica, Arial, sans-serif",
-            fontSize: "22px",
-            color: "#ffffff",
-            align: "center",
-            lineSpacing: 4,
-            wordWrap: { width: boxWidth - 40, useAdvancedWrap: true }
-        }).setOrigin(0.5).setDepth(152);
-        const descCursor = this.add.text(0, 0, "|", { fontFamily: "Helvetica", fontSize: "18px", color: "#ffffff" })
-            .setOrigin(0.5).setDepth(153).setVisible(false);
+ const descY = 180;
+ const descH = 120;
+ const descBox = this.add.graphics().setDepth(151).setInteractive(new Phaser.Geom.Rectangle(centerX - (boxWidth / 2), descY - (descH / 2), boxWidth, descH), Phaser.Geom.Rectangle.Contains);
+ descBox.fillStyle(0x000000, 0.3).fillRoundedRect(centerX - (boxWidth / 2), descY - (descH / 2), boxWidth, descH, cornerRad);
+ const descText = this.add.text(centerX, descY, level.description || "Description [Optional]", {
+ fontFamily: "Helvetica, Arial, sans-serif",
+ fontSize: "25px",
+ color: "#ffffff",
+ align: "center",
+ lineSpacing: 4,
+ wordWrap: { width: boxWidth - 40, useAdvancedWrap: true }
+ }).setOrigin(0.5).setDepth(152);
+ const descCursor = this.add.text(0, 0, "|", { fontFamily: "Helvetica", fontSize: "18px", color: "#ffffff" })
+ .setOrigin(0.5).setDepth(153).setVisible(false);
 
-        const updateDisplay = () => {
-            titleText.setText(level.levelName);
-            if (this._activeInput === 'title') {
-                titleCursor.setPosition(titleText.x + (titleText.width / 2) + 2, nameY + 5).setVisible(cursorVisible);
-                descCursor.setVisible(false);
-            }
-            else if (this._activeInput === 'desc') {
-                descText.setText(level.description || "");
-                titleCursor.setVisible(false);
+ const updateDisplay = () => {
+ titleText.setText(level.levelName);
+ if (this._activeInput === 'title') {
+ titleCursor.setPosition(titleText.x + (titleText.width / 2) + 2, nameY + 5).setVisible(cursorVisible);
+ descCursor.setVisible(false);
+ }
+ else if (this._activeInput === 'desc') {
+ descText.setText(level.description || "");
+ titleCursor.setVisible(false);
 
-                const lines = descText.getWrappedText(level.description || "");
-                const lineCount = lines.length;
-                const lastLine = lines[lineCount - 1] || "";
-                const metrics = descText.canvas.getContext('2d').measureText(lastLine);
-                const lastLineWidth = metrics.width;
+ const lines = descText.getWrappedText(level.description || "");
+ const lineCount = lines.length;
+ const lastLine = lines[lineCount - 1] || "";
+ const metrics = descText.canvas.getContext('2d').measureText(lastLine);
+ const lastLineWidth = metrics.width;
 
-                const size = 22;
-                const spacing = 4;
-                const fullLineHeight = size + spacing;
-                const totalHeight = (lineCount * fullLineHeight) - spacing;
+ const size = 22;
+ const spacing = 4;
+ const fullLineHeight = size + spacing;
+ const totalHeight = (lineCount * fullLineHeight) - spacing;
 
-                const topOfText = descY - (totalHeight / 2);
-                const cursorY = topOfText + ((lineCount - 1) * fullLineHeight) + (size / 2);
+ const topOfText = descY - (totalHeight / 2);
+ const cursorY = topOfText + ((lineCount - 1) * fullLineHeight) + (size / 2);
 
-                descCursor.setPosition(centerX + (lastLineWidth / 2) + 2, cursorY).setVisible(cursorVisible);
-            } else {
-                descText.setText(level.description || "Description [Optional]");
-                titleCursor.setVisible(false);
-                descCursor.setVisible(false);
-            }
-        };
+ descCursor.setPosition(centerX + (lastLineWidth / 2) + 2, cursorY).setVisible(cursorVisible);
+ } else {
+ descText.setText(level.description || "Description [Optional]");
+ titleCursor.setVisible(false);
+ descCursor.setVisible(false);
+ }
+ };
 
-        const cursorInterval = setInterval(() => {
-            cursorVisible = !cursorVisible;
-            updateDisplay();
-        }, 500);
+ const cursorInterval = setInterval(() => {
+ cursorVisible = !cursorVisible;
+ updateDisplay();
+ }, 500);
 
-        const keyHandler = (event) => {
-            if (!this._activeInput) return;
-            if (event.key === "Backspace") {
-                if (this._activeInput === 'title') level.levelName = level.levelName.slice(0, -1);
-                else level.description = (level.description || "").slice(0, -1);
-            } else if (event.key === "Enter") {
-                this._activeInput = null;
-            } else if (event.key.length === 1) {
-                if (this._activeInput === 'title' && level.levelName.length < 20) {
-                    level.levelName += event.key;
-                } else if (this._activeInput === 'desc' && (level.description || "").length < 150) {
-                    level.description = (level.description || "") + event.key;
-                }
-            }
-            saveToLS(this._activeInput === 'title' ? "levelName" : "description",
-                    this._activeInput === 'title' ? level.levelName : level.description);
-            cursorVisible = true;
-            updateDisplay();
-        };
+ const keyHandler = (event) => {
+ if (!this._activeInput) return;
+ if (event.key === "Backspace") {
+ if (this._activeInput === 'title') level.levelName = level.levelName.slice(0, -1);
+ else level.description = (level.description || "").slice(0, -1);
+ } else if (event.key === "Enter") {
+ this._activeInput = null;
+ } else if (event.key.length === 1) {
+ if (this._activeInput === 'title' && level.levelName.length < 20) {
+ level.levelName += event.key;
+ } else if (this._activeInput === 'desc' && (level.description || "").length < 150) {
+ level.description = (level.description || "") + event.key;
+ }
+ }
+ saveToLS(this._activeInput === 'title' ? "levelName" : "description",
+ this._activeInput === 'title' ? level.levelName : level.description);
+ cursorVisible = true;
+ updateDisplay();
+ };
 
-        window.addEventListener('keydown', keyHandler);
-        nameBox.on('pointerdown', () => { this._activeInput = 'title'; updateDisplay(); });
-        descBox.on('pointerdown', () => { this._activeInput = 'desc'; updateDisplay(); });
+ window.addEventListener('keydown', keyHandler);
+ nameBox.on('pointerdown', () => { this._activeInput = 'title'; updateDisplay(); });
+ descBox.on('pointerdown', () => { this._activeInput = 'desc'; updateDisplay(); });
 
-        const cleanup = () => {
-            clearInterval(cursorInterval);
-            window.removeEventListener('keydown', keyHandler);
-            container.destroy();
-            overlay.destroy();
-            blocker.destroy();
-            this._levelViewOverlay = null;
-            this._closeLevelView = null;
-        };
-        this._levelViewOverlay = overlay;
-        this._closeLevelView = () => { cleanup(); this._openEditorMenu(); };
+ const cleanup = () => {
+ clearInterval(cursorInterval);
+ window.removeEventListener('keydown', keyHandler);
+ container.destroy();
+ overlay.destroy();
+ blocker.destroy();
+ this._levelViewOverlay = null;
+ this._closeLevelView = null;
+ };
+ this._levelViewOverlay = overlay;
+ this._closeLevelView = () => {
+ this._fadeMenuOut(() => {
+ cleanup();
+ this._openEditorMenu();
+ });
+ };
 
-        const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-        fadeIn.fillStyle(0x000000, 1);
-        fadeIn.fillRect(0, 0, sw, sh);
-        this.tweens.add({ targets: fadeIn, alpha: 0, duration: 350, ease: "Linear", onComplete: () => fadeIn.destroy() });
+ this._fadeThroughBlack();
 
-        const cornerBR = this.add.image(sw, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(1, 1).setFlipX(true);
-        const cornerBL = this.add.image(0, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(0, 1);
+ const cornerBR = this.add.image(sw, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(1, 1).setFlipX(true);
+ const cornerBL = this.add.image(0, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(0, 1);
 
-        const btnY = sh * 0.58;
-        const editBtn = this.add.image(centerX - 220, btnY, "GJ_GameSheet03", "GJ_editBtn_001.png").setInteractive().setScale(1.1);
-        this._makeBouncyButton(editBtn, 1.1, () => { cleanup(); this._startCreatedLevel(level, true); });
-        const playBtn = this.add.image(centerX, btnY, "GJ_GameSheet03", "GJ_playBtn2_001.png").setInteractive().setScale(1.1);
-        let playBtnLoading = false;
-        this._makeBouncyButton(playBtn, 1.1, async () => {
-            if (playBtnLoading) return;
-            playBtnLoading = true;
-            this._audio.playEffect("playSound_01", { volume: 1 });
-            playBtn.setTint(0x666666);
-            playBtn.disableInteractive();
+ const btnY = sh * 0.58;
+ const editBtn = this.add.image(centerX - 220, btnY, "GJ_GameSheet03", "GJ_editBtn_001.png").setInteractive().setScale(1.1);
+ this._makeBouncyButton(editBtn, 1.1, () => { cleanup(); this._startCreatedLevel(level, true); });
+ const playBtn = this.add.image(centerX, btnY, "GJ_GameSheet03", "GJ_playBtn2_001.png").setInteractive().setScale(1.1);
+ let playBtnLoading = false;
+ this._makeBouncyButton(playBtn, 1.1, async () => {
+ if (playBtnLoading) return;
+ playBtnLoading = true;
+ this._audio.playEffect("playSound_01", { volume: 1 });
+ playBtn.setTint(0x666666);
+ playBtn.disableInteractive();
 
-            let started = false;
-            try {
-                started = await this._startCreatedLevel(level, false, cleanup);
-            } catch (err) {
-                console.warn("Failed to start saved level", err);
-            }
+ let started = false;
+ try {
+ started = await this._startCreatedLevel(level, false, cleanup);
+ } catch (err) {
+ console.warn("Failed to start saved level", err);
+ }
 
-            if (!started && playBtn.scene) {
-                playBtnLoading = false;
-                playBtn.clearTint();
-                playBtn.setInteractive();
-            }
-        }, () => !playBtnLoading);
-        const shareBtn = this.add.image(centerX + 220, btnY, "GJ_GameSheet03", "GJ_shareBtn_001.png").setInteractive().setScale(1.1);
-        this._makeBouncyButton(shareBtn, 1.1, () => { this._exportGMD(level); });
-        const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_03_001.png").setFlipX(true).setFlipY(true).setRotation(Math.PI).setInteractive();
-        this._makeBouncyButton(backBtn, 1, () => { this._closeLevelView(); });
-        const deleteBtn = this.add.image(sw - 50, 48, "GJ_GameSheet03", "GJ_deleteBtn_001.png").setInteractive().setScale(0.8);
-        this._makeBouncyButton(deleteBtn, 0.8, () => { deleteLevel(); });
+ if (!started && playBtn.scene) {
+ playBtnLoading = false;
+ playBtn.clearTint();
+ playBtn.setInteractive();
+ }
+ }, () => !playBtnLoading);
+ const shareBtn = this.add.image(centerX + 220, btnY, "GJ_GameSheet03", "GJ_shareBtn_001.png").setInteractive().setScale(1.1);
+ this._applyLockedGray(shareBtn);
+ const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png").setFlipX(true).setFlipY(true).setRotation(Math.PI).setInteractive();
+ this._makeBouncyButton(backBtn, 1, () => { this._closeLevelView(); });
+ const deleteBtn = this.add.image(sw - 60, 55, "GJ_GameSheet03", "GJ_deleteBtn_001.png").setInteractive().setScale(1);
+ this._makeBouncyButton(deleteBtn, 1, () => { deleteLevel(); });
+ const exportBtn = this.add.image(centerX - 505, btnY - 67, "GJ_GameSheet04", "GJ_exportBtn_001.png").setInteractive().setScale(1);
+ this._makeBouncyButton(exportBtn, 1, () => { this._exportGMD(level); });
+ const copyBtn = this.add.image(centerX - 505, btnY - 132, "GJ_GameSheet03", "GJ_duplicateBtn_001.png").setInteractive().setScale(0.60);
+ this._applyLockedGray(copyBtn);
+ const configBtn = this.add.image(centerX - 505, btnY - 200, "GJ_GameSheet03", "sideBtn_config_001.png").setInteractive();
+ this._applyLockedGray(configBtn);
+ const deathsBtn = this.add.image(centerX - 505, btnY - 0, "GJ_GameSheet04", "sideBtn_death_001.png").setInteractive();
+ this._makeBouncyButton(deathsBtn, 1, () => {this.openDeathStats(level);});
+ this._applyLockedGray(deathsBtn);
+ const settingsBtn = this.add.image(centerX - 505, btnY + 70, "GJ_GameSheet03", "sideBtn_options_001.png").setInteractive();
+ this._applyLockedGray(settingsBtn);
+ const infoBtn = this.add.image(centerX - 505, btnY + 205, "GJ_GameSheet03", "GJ_infoIcon_001.png").setScrollFactor(0).setScale(1);
+ this._applyLockedGray(infoBtn);
 
-        const footerY = sh - 100;
-        const subFooterY = sh - 30;
-        const lengthValues = ["Tiny", "Short", "Medium", "Long", "XL", "Plat."]
+ const footerY = sh - 100;
+ const subFooterY = sh - 30;
+ const lengthValues = ["Tiny", "Short", "Medium", "Long", "XL", "Plat."]
 
-        const lengthIcon = this.add.image(centerX - 350, footerY, "GJ_GameSheet03", "GJ_timeIcon_001.png").setScale(1).setDepth(152);
-        const lengthLabel = this.add.bitmapText(centerX - 310, footerY, "bigFont", lengthValues[parseInt(level.levelLength, 10)] || "Tiny", 33).setOrigin(0, 0.5).setDepth(152);
-        const songIcon = this.add.image(centerX - 160, footerY, "GJ_GameSheet03", "GJ_musicIcon_001.png").setScale(1).setDepth(152);
-        const songLabel = this.add.bitmapText(centerX - 115, footerY, "bigFont", level.song, 29).setOrigin(0, 0.5).setDepth(152);
-        const statusIcon = this.add.image(centerX + 200, footerY, "GJ_GameSheet03", "GJ_infoIcon_001.png").setScale(1).setDepth(152);
-        const songLabelMaxW = Math.max(40, (statusIcon.x - 30) - songLabel.x);
-        songLabel.setScale(1);
-        if (songLabel.width > songLabelMaxW) {
-            songLabel.setScale(songLabelMaxW / songLabel.width);
-        }
-        const statusLabel = this.add.bitmapText(centerX + 245, footerY, "bigFont", level.status, 33).setOrigin(0, 0.5).setDepth(152);
-        const versionText = this.add.bitmapText(centerX - 180, subFooterY, "goldFont", `Version: ${level.version || 1}`, 30).setOrigin(0.5).setDepth(152);
-        const idText = this.add.bitmapText(centerX + 180, subFooterY, "goldFont", `ID: ${level.levelId || "na"}`, 30).setOrigin(0.5).setDepth(152);
+ const lengthIcon = this.add.image(centerX - 350, footerY, "GJ_GameSheet03", "GJ_timeIcon_001.png").setScale(1).setDepth(152);
+ const lengthLabel = this.add.bitmapText(centerX - 310, footerY, "bigFont", lengthValues[parseInt(level.levelLength, 10)] || "Tiny", 33).setOrigin(0, 0.5).setDepth(152);
+ const songIcon = this.add.image(centerX - 160, footerY, "GJ_GameSheet03", "GJ_musicIcon_001.png").setScale(1).setDepth(152);
+ const songLabel = this.add.bitmapText(centerX - 115, footerY, "bigFont", level.song, 29).setOrigin(0, 0.5).setDepth(152);
+ const statusIcon = this.add.image(centerX + 200, footerY, "GJ_GameSheet03", "GJ_infoIcon_001.png").setScale(1).setDepth(152);
+ const songLabelMaxW = Math.max(40, (statusIcon.x - 30) - songLabel.x);
+ songLabel.setScale(1);
+ if (songLabel.width > songLabelMaxW) {
+ songLabel.setScale(songLabelMaxW / songLabel.width);
+ }
+ const statusLabel = this.add.bitmapText(centerX + 245, footerY, "bigFont", level.status, 33).setOrigin(0, 0.5).setDepth(152);
+ const versionText = this.add.bitmapText(centerX - 180, subFooterY, "goldFont", `Version: ${level.version || 1}`, 30).setOrigin(0.5).setDepth(152);
+ const idText = this.add.bitmapText(centerX + 180, subFooterY, "goldFont", `ID: ${level.levelId || "na"}`, 30).setOrigin(0.5).setDepth(152);
 
-      container.add([nameBox, titleText, titleCursor, descBox, descText, descCursor, playBtn, editBtn, shareBtn, backBtn, deleteBtn, lengthIcon, lengthLabel, songIcon, songLabel, statusIcon, statusLabel, versionText, idText, cornerBR, cornerBL]);
-    };
-    this._startCreatedLevel = async (level, isEditor, onBeforeRestart = null) => {
+ container.add([nameBox, titleText, titleCursor, descBox, descText, descCursor, playBtn, editBtn, shareBtn, backBtn, deleteBtn, lengthIcon, lengthLabel, songIcon, songLabel, statusIcon, statusLabel, versionText, idText, cornerBR, cornerBL, exportBtn, copyBtn, infoBtn, configBtn, settingsBtn, deathsBtn]);
+ };
+ this._startCreatedLevel = async (level, isEditor, onBeforeRestart = null) => {
         const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
         window._onlineLevelString = level.levelString;
         window._onlineLevelName = level.levelName;
@@ -1651,22 +1750,25 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this.scene.restart();
         return true;
     };
-    this._closeEditorMenu = () => {
-        if (this._editorObjects) {
-            this._editorObjects.forEach(obj => obj.destroy());
-        }
-        this._editorOverlay = null;
-        this._editorObjects = null;
-    };
-    this._openSearchMenu = () => {
+    this._closeEditorMenu = (silent = false, onComplete = null) => {
+ const destroy = () => {
+ if (this._editorObjects) {
+ this._editorObjects.forEach(obj => obj.destroy());
+ }
+ this._editorOverlay = null;
+ this._editorObjects = null;
+ };
+ if (silent) { destroy(); if (onComplete) onComplete(); return; }
+ this._fadeMenuOut(() => {
+ destroy();
+ if (onComplete) onComplete();
+ });
+ };
+ this._openSearchMenu = (onCovered = null) => {
       if (this._searchOverlay) return;
       const sw = screenWidth;
       const sh = screenHeight;
-
-      const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-      fadeIn.fillStyle(0x000000, 1);
-      fadeIn.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
+      this._fadeThroughBlack(onCovered);
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(100);
       const gradientSteps = 80;
       for (let gi = 0; gi < gradientSteps; gi++) {
@@ -1897,14 +1999,14 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           btnContainer.add(hitZone);
 
           const qsLabels = [
-            ["Downloads", "Likes", "Sent" ],
+            ["Downloads", "Likes", "Hyped" ],
             ["Trending", "Recent", "Magic" ],
             ["Awarded", "Followed", "Friends"],
           ];
           const qsIcons = [
-            ["GJ_sDownloadIcon_001.png", "GJ_sLikeIcon_001.png", "GJ_sModIcon_001.png" ],
+            ["GJ_sDownloadIcon_001.png", "GJ_sLikeIcon_001.png", "fire_icon.png" ],
             ["GJ_sTrendingIcon_001.png", "GJ_sRecentIcon_001.png", "GJ_sMagicIcon_001.png" ],
-            ["GJ_sStarsIcon_001.png", "GJ_sFollowedIcon_001.png", "GJ_sFriendsIcon_001.png"],
+            ["GJ_sStarsIcon_001.png", "GJ_sfollowIcon_001.png", "GJ_sFriendsIcon_001.png"],
           ];
           const labelStr = qsLabels[row][col];
           const iconFrame = qsIcons[row][col];
@@ -1918,12 +2020,12 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           const qsIconSizes = {
             "GJ_sDownloadIcon_001.png": { w: 30, h: 30, scale: 1 },
             "GJ_sLikeIcon_001.png": { w: 31, h: 37, scale: 1 },
-            "GJ_sModIcon_001.png": { w: 31, h: 31, scale: 1 },
+            "fire_icon.png": { w: 31, h: 31, scale: 1 },
             "GJ_sTrendingIcon_001.png": { w: 33, h: 25, scale: 1 },
             "GJ_sRecentIcon_001.png": { w: 31, h: 29, scale: 1 },
             "GJ_sMagicIcon_001.png": { w: 33, h: 30, scale: 1 },
             "GJ_sStarsIcon_001.png": { w: 30, h: 29, scale: 1 },
-            "GJ_sFollowedIcon_001.png": { w: 31, h: 29, scale: 1 },
+            "GJ_sfollowIcon_001.png": { w: 31, h: 29, scale: 1 },
             "GJ_sFriendsIcon_001.png": { w: 35, h: 29, scale: 1 },
           };
           const iconConfig = qsIconSizes[iconFrame];
@@ -1976,7 +2078,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                 hitZone._pressed = false;
                 this.tweens.killTweensOf(btnContainer, "scale");
                 btnContainer.setScale(baseScale);
-                this._closeSearchMenu(true);
                 const searchParams = { type };
                 const diffParam = _getActiveDiffParam();
                 if (diffParam) {
@@ -1986,7 +2087,15 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
                     searchParams.demonFilter = this._selectedDemonTier;
                   }
                 }
-                this._openOnlineLevelsScene(searchParams);
+                if (this._searchHtmlInput) {
+                  this._searchHtmlInput.remove();
+                  this._searchHtmlInput = null;
+                }
+                if (this._searchInputResizeFn) {
+                  window.removeEventListener("resize", this._searchInputResizeFn);
+                  this._searchInputResizeFn = null;
+                }
+                this._openOnlineLevelsScene(searchParams, () => this._closeSearchMenu(true));
               }
             });
           } else {
@@ -2129,7 +2238,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         }
         htmlInput.remove();
         window.removeEventListener("resize", _repositionInput);
-        this._closeSearchMenu(true);
+        this._searchHtmlInput = null;
+        this._searchInputResizeFn = null;
         const diffParam = _getActiveDiffParam();
         const searchParams = rawInput ? { type: 0, str: rawInput } : { type: 2 };
         if (diffParam) {
@@ -2139,7 +2249,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             searchParams.demonFilter = this._selectedDemonTier;
           }
         }
-        this._openOnlineLevelsScene(searchParams);
+        this._openOnlineLevelsScene(searchParams, () => this._closeSearchMenu(true));
       };
       const _doSearchInner = async (levelId) => {
         const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
@@ -2243,8 +2353,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
         htmlInput.remove();
         window.removeEventListener("resize", _repositionInput);
-        this._closeSearchMenu(true);
-        this._openSearchResultScene(cellData);
+        this._searchHtmlInput = null;
+        this._searchInputResizeFn = null;
+        this._openSearchResultScene(cellData, () => this._closeSearchMenu(true));
       };
       this._searchOverlayObjects.push(overlay, blocker, backBtn);
       if (window.levelID && !window.alreadydownloaded) { // if there's an ID parameter, load it directly
@@ -2279,17 +2390,9 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._searchOverlay = null;
       };
       if (silent) { destroy(); if (onComplete) onComplete(); return; }
-      const sw = screenWidth, sh = screenHeight;
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(200).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({
-        targets: fadeOut, alpha: 1, duration: 150, ease: "Linear",
-        onComplete: () => {
-          destroy();
-          if (onComplete) onComplete();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fadeOut.destroy() });
-        }
+      this._fadeMenuOut(() => {
+        destroy();
+        if (onComplete) onComplete();
       });
     };
     this._makeBouncyButton(this._creatorBtn, 1, () => {
@@ -2465,10 +2568,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       const sw = screenWidth;
       const sh = screenHeight;
 
-      const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-      fadeIn.fillStyle(0x000000, 1);
-      fadeIn.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
+      this._fadeThroughBlack();
+      const _captureIconFadeObjects = () => this._activeMenuTransition?.captureIncoming?.();
 
       const overlay = this.add.graphics().setScrollFactor(0).setDepth(100);
       const gradientSteps = 80;
@@ -2564,10 +2665,10 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       _updateTitleText();
       this._iconOverlayObjects = [overlay, blocker, titleTxt, titleCursor];
 
-      const secretCoinIcon = this.add.image(sw - 60, 35, "GJ_GameSheet03", "GJ_coinsIcon_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
-      const secretCoinText = this.add.bitmapText(sw - 86, 35, "bigFont", String(window._totalsecretcoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
-      const userCoinIcon = this.add.image(sw - 60, 80, "GJ_GameSheet03", "GJ_coinsIcon2_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
-      const userCoinText = this.add.bitmapText(sw - 86, 80, "bigFont", String(window._totalusercoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
+      const secretCoinIcon = this.add.image(sw - 45, 35, "GJ_GameSheet03", "GJ_coinsIcon_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
+      const secretCoinText = this.add.bitmapText(sw - 71, 35, "bigFont", String(window._totalsecretcoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
+      const userCoinIcon = this.add.image(sw - 45, 80, "GJ_GameSheet03", "GJ_coinsIcon2_001.png").setScrollFactor(0).setDepth(105).setScale(0.8);
+      const userCoinText = this.add.bitmapText(sw - 71, 80, "bigFont", String(window._totalusercoins || 0), 32).setOrigin(1, 0.5).setScrollFactor(0).setDepth(105);
       this._iconOverlayObjects.push(secretCoinIcon, secretCoinText,userCoinIcon, userCoinText);
 
       const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_03_001.png")
@@ -2800,6 +2901,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           }
           selectedSegmentedPreview = _createSegmentedIconComposite(tab, frame, sw / 2, previewY + _pv(tab).y, _pv(tab).size, 103, false);
           if (selectedSegmentedPreview) this._iconOverlayObjects.push(selectedSegmentedPreview);
+          _captureIconFadeObjects();
           return;
         }
         _destroySegmentedPreview();
@@ -3072,6 +3174,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           selLabel.setVisible(false);
           if (tab === "explosion") _buildExplosionGrid();
           else _buildStreakGrid();
+          _captureIconFadeObjects();
           return;
         }
         const _pageBases = [...new Set(
@@ -3300,6 +3403,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         if (tab === "icon" && window.customCubeIconSrc && this.textures.exists("custom_cube_icon")) {
           selLabel.setVisible(false);
         }
+        _captureIconFadeObjects();
       };
 
       const customIconSize = 97;
@@ -3317,6 +3421,16 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         img.setScale(s);
         return s;
       };
+
+      const _setCustomIconButtonVisible = (visible) => {
+        customIconBtn.setVisible(visible);
+        const transition = this._activeMenuTransition;
+        if (transition?.fade?.active && transition.phase !== "revealing" && transition.phase !== "fadingOut") {
+          transition.captureIncoming?.();
+          customIconBtn.setVisible(false);
+        }
+      };
+      _setCustomIconButtonVisible(startTab === "icon");
 
       let customIconBaseScale = _fitImageToBox(customIconBtn, customIconSize * 0.7);
       let _iconImportPreviewSize = 0;
@@ -3465,7 +3579,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       const _refreshCustomIconUI = () => {
         const onIconTab = _currentTab === "icon";
-        customIconBtn.setVisible(onIconTab);
+        _setCustomIconButtonVisible(onIconTab);
         if (!onIconTab) return;
         customIconBtn.setTexture("GJ_GameSheet03", "GJ_plusBtn_001.png");
         customIconBaseScale = _fitImageToBox(customIconBtn, customIconSize * 0.7);
@@ -3687,6 +3801,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       _buildGrid(startTab, 0);
       _refreshCustomIconUI();
+      _captureIconFadeObjects();
     };
 
     this._closeIconSelector = (silent = false) => {
@@ -3726,18 +3841,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._iconOverlay = null;
       };
       if (silent) { destroy(); return; }
-      const sw = screenWidth;
-      const sh = screenHeight;
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(200).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({
-        targets: fadeOut, alpha: 1, duration: 150, ease: "Linear",
-        onComplete: () => {
-          destroy();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fadeOut.destroy() });
-        }
-      });
+      this._fadeMenuOut(destroy);
     };
     this._closeCreatorMenu = (silent = false) => {
       if (!this._creatorOverlay) return;
@@ -3752,18 +3856,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         this._creatorOverlay = null;
       };
       if (silent) { destroy(); return; }
-      const sw = screenWidth;
-      const sh = screenHeight;
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(200).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({
-        targets: fadeOut, alpha: 1, duration: 150, ease: "Linear",
-        onComplete: () => {
-          destroy();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fadeOut.destroy() });
-        }
-      });
+      this._fadeMenuOut(destroy);
     };
     this._positionMenuItems();
 
@@ -3866,6 +3959,45 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._closeStartPosPopup();
       return true;
     }
+
+    if (this._levelStatsPopup) {
+      this._levelStatsPopup.destroy();
+      this._levelStatsPopup = null;
+      return true;
+    }
+    if (this._songViewPopup) {
+      this._closeSongViewMenu();
+      return true;
+    }
+    if (this._songslayer) {
+      this._hideSongsPopup();
+      return true;
+    }
+    if (this._demonFilterPopup) {
+      this._closeDemonFilterPopup();
+      return true;
+    }
+    if (this._featuredInfoPopup) {
+      this._closeFeaturedInfoPopup();
+      return true;
+    }
+    if (this._reqpopup) {
+      this._closeReqPopup();
+      return true;
+    }
+    if (this.EditInfoText) {
+      this.InfoBoxStopAThing();
+      return true;
+    }
+    if (this._howToPlayPopup) {
+      this._closeHowToPlayPopup();
+      return true;
+    }
+    if (this._helplayer) {
+      this._hideHelpPopup();
+      return true;
+    }
+
     if (this._levelSelectOverlay) {
       this._closeLevelSelect();
       return true;
@@ -3879,8 +4011,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       return true;
     }
     if (this._editorOverlay) {
-      this._closeEditorMenu();
-      this._openCreatorMenu();
+      this._closeEditorMenu(false, () => this._openCreatorMenu());
       return true;
     }
     if (this._playOverlay) {
@@ -3892,8 +4023,11 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       return true;
     }
     if (this._searchOverlay) {
-      this._closeSearchMenu(true);
-      this._openCreatorMenu();
+      this._closeSearchMenu(false, () => this._openCreatorMenu());
+      return true;
+    }
+    if (this._savedLevelsOverlay) {
+      this._closeSavedLevelsScene();
       return true;
     }
     if (this._onlineLevelsOverlay) {
@@ -3942,8 +4076,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       return true;
     }
     if (this._infoPopup) {
-      this._infoPopup.destroy();
-      this._infoPopup = null;
+      this._closeInfoPopup();
       return true;
     }
     if (this._newsPopup) {
@@ -3955,29 +4088,29 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       return true;
     }
     if (this._editorTriggerChannelPopup) {
-        if (typeof this._closeEditorTriggerChannelPopup === "function") {
-            this._closeEditorTriggerChannelPopup();
-        } else {
-            this._editorTriggerChannelPopup.destroy();
-            this._editorTriggerChannelPopup = null;
-        }
-        return true;
+      if (typeof this._closeEditorTriggerChannelPopup === "function") {
+        this._closeEditorTriggerChannelPopup();
+      } else {
+        this._editorTriggerChannelPopup.destroy();
+        this._editorTriggerChannelPopup = null;
+      }
+      return true;
     }
     if (this._editorColorPickerPopup) {
-        this._closeEditorColorPickerPopup();
-        return true;
+      this._closeEditorColorPickerPopup();
+      return true;
     }
     if (this._editorHorizontalOptionPopup) {
-        this._closeEditorHorizontalOptionPopup();
-        return true;
+      this._closeEditorHorizontalOptionPopup();
+      return true;
     }
     if (this._editorStartOptionsPopup) {
-        this._closeEditorStartOptionsPopup();
-        return true;
+      this._closeEditorStartOptionsPopup();
+      return true;
     }
     if (this._editorLevelSettingsPopup) {
-        this._closeEditorLevelSettingsPopup();
-        return true;
+      this._closeEditorLevelSettingsPopup();
+      return true;
     }
     if (this._statsLayerOverlay) {
       this._hideStatsScreen();
@@ -3985,628 +4118,623 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     }
     return false;
   }
-  _openLevelSelect() {
-    if (this._levelSelectOverlay) return;
-    const sw = screenWidth;
-    const sh = screenHeight;
-    const cx = sw / 2;
-    const cy = sh / 2;
-    let { bgHex, groundHex } = this._parseLevelColors(window.currentlevel[2]);
-    const drawOverlay = (gfx, colorHex, isEveryEnd = false) => {
-      gfx.clear();
-      const rRaw = (colorHex >> 16) & 0xff;
-      const gRaw = (colorHex >> 8) & 0xff;
-      const bRaw = colorHex & 0xff;
-      const topMul = isEveryEnd ? 0.48 : 0.92;
-      const botMul = isEveryEnd ? 0.18 : 0.52;
-      const steps = 60;
-      for (let i = 0; i < steps; i++) {
-        const t = i / (steps - 1);
-        const mul = topMul + (botMul - topMul) * t;
-        const r2 = Math.min(255, Math.round(rRaw * mul));
-        const g2 = Math.min(255, Math.round(gRaw * mul));
-        const b2 = Math.min(255, Math.round(bRaw * mul));
-        gfx.fillStyle((r2 << 16) | (g2 << 8) | b2, 1);
-        const y0 = Math.floor(i * sh / steps);
-        gfx.fillRect(0, y0, sw, Math.ceil(sh / steps) + 1);
-      }
-    };
-    const isEveryEnd = (levelId) => levelId === "level_99";
-    const levelCoinRequirements = {
-      "level_14": 10,
-      "level_18": 20,
-      "level_20": 30
-    };
-    const getLevelCoinRequirement = (levelId) => levelCoinRequirements[levelId] || 0;
-    const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(200);
-    fadeIn.fillStyle(0x000000, 1);
-    fadeIn.fillRect(0, 0, sw, sh);
-    this.tweens.add({ targets: fadeIn, alpha: 0, duration: 300, ease: "Linear", onComplete: () => fadeIn.destroy() });
-    const overlay = this.add.graphics().setScrollFactor(0).setDepth(150);
-    drawOverlay(overlay, bgHex, isEveryEnd(window.currentlevel[2]));
-    this._levelSelectOverlay = overlay;
-    const tableBottom = this.add.image(cx, 0, "GJ_GameSheet03", "GJ_topBar_001.png").setScrollFactor(0).setDepth(152).setOrigin(0.5, 0);
-    const groundY = sh + 175;
-    const groundId = (window._groundId || "00");
-    const groundFrame = this.textures.getFrame("groundSquare_" + groundId + "_001.png");
-    const referenceGroundFrame = this.textures.getFrame("groundSquare_00_001.png") || groundFrame;
-    const referenceGroundH = referenceGroundFrame ? referenceGroundFrame.height : 270;
-    const groundTopY = groundY - referenceGroundH;
-    const tileW = groundFrame ? groundFrame.width : 1012;
-    const numTiles = Math.ceil(sw / tileW) + 2;
-    const groundTintHex = (colorHex) => {
-      const r = Math.round(((colorHex >> 16) & 0xff) * 0.72);
-      const g = Math.round(((colorHex >> 8) & 0xff) * 0.72);
-      const b = Math.round(( colorHex & 0xff) * 0.72);
-      return (r << 16) | (g << 8) | b;
-    };
-    const staticGroundTiles = [];
-    const staticGround2Tiles = [];
-    const ground2Key = "groundSquare_" + groundId + "_2_001.png";
-    const hasGround2 = this.textures.exists(ground2Key);
-    for (let gi = 0; gi < numTiles; gi++) {
-      const tileX = gi * tileW;
-      const gt = this.add.image(tileX, groundTopY, "groundSquare_" + groundId + "_001.png")
-        .setScrollFactor(0).setDepth(151).setOrigin(0, 0).setTint(groundTintHex(groundHex));
-      staticGroundTiles.push(gt);
-      if (hasGround2) {
-        const gt2 = this.add.image(tileX, groundTopY, ground2Key)
-          .setScrollFactor(0).setDepth(151.5).setOrigin(0, 0).setTint(groundTintHex(groundHex));
-        staticGround2Tiles.push(gt2);
-      }
-    }
-    const infoBtn = this.add.image(sw - 40, 40, "GJ_GameSheet03", "GJ_infoIcon_001.png")
-       .setScrollFactor(0).setDepth(152)
-        .setInteractive();
-     this._makeBouncyButton(infoBtn, 1, () => this._buildLevelStatsPopup());
-    const floorLineFrame = this.textures.getFrame("GJ_WebSheet", "floorLine_01_001.png");
-    const floorLineW = floorLineFrame ? floorLineFrame.width : 888;
-    const floorLineScale = sw / floorLineW;
-    const staticFloorLine = this.add.image(cx, groundTopY, "GJ_WebSheet", "floorLine_01_001.png")
-      .setScrollFactor(0).setDepth(152).setOrigin(0.5, 0.5).setScale(floorLineScale, 1).setBlendMode(S);
-    const cornerBL = this.add.image(0, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(0, 1).setFlipY(false);
-    const cornerBR = this.add.image(sw, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(1, 1).setFlipX(true);
-    const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png").setScrollFactor(0).setDepth(154).setFlipX(true).setScale(1, -1).setRotation(Math.PI).setInteractive();
-    backBtn.on("pointerdown", () => {
-      backBtn._pressed = true;
-      this.tweens.killTweensOf(backBtn);
-      this.tweens.add({ targets: backBtn, scaleX: 1.26, scaleY: -1.26, duration: 300, ease: "Bounce.Out" });
-    });
-    backBtn.on("pointerout", () => {
-      if (backBtn._pressed) {
-        backBtn._pressed = false;
-        this.tweens.killTweensOf(backBtn);
-        this.tweens.add({ targets: backBtn, scaleX: 1, scaleY: -1, duration: 400, ease: "Bounce.Out" });
-      }
-    });
-    backBtn.on("pointerup", () => {
-      if (backBtn._pressed) {
-        backBtn._pressed = false;
-        this.tweens.killTweensOf(backBtn);
-        backBtn.setScale(1, -1);
-        this._closeLevelSelect();
-      }
-    });
+ _openLevelSelect() {
+ if (this._levelSelectOverlay) return;
+ const sw = screenWidth;
+ const sh = screenHeight;
+ const cx = sw / 2;
+ const cy = sh / 2;
+ let { bgHex, groundHex } = this._parseLevelColors(window.currentlevel[2]);
+ const drawOverlay = (gfx, colorHex, isEveryEnd = false) => {
+ gfx.clear();
+ const rRaw = (colorHex >> 16) & 0xff;
+ const gRaw = (colorHex >> 8) & 0xff;
+ const bRaw = colorHex & 0xff;
+ const topMul = isEveryEnd ? 0.48 : 0.92;
+ const botMul = isEveryEnd ? 0.18 : 0.52;
+ const steps = 60;
+ for (let i = 0; i < steps; i++) {
+ const t = i / (steps - 1);
+ const mul = topMul + (botMul - topMul) * t;
+ const r2 = Math.min(255, Math.round(rRaw * mul));
+ const g2 = Math.min(255, Math.round(gRaw * mul));
+ const b2 = Math.min(255, Math.round(bRaw * mul));
+ gfx.fillStyle((r2 << 16) | (g2 << 8) | b2, 1);
+ const y0 = Math.floor(i * sh / steps);
+ gfx.fillRect(0, y0, sw, Math.ceil(sh / steps) + 1);
+ }
+ };
+ const isEveryEnd = (levelId) => levelId === "level_99";
+ const levelCoinRequirements = {
+ "level_14": 10,
+ "level_18": 20,
+ "level_20": 30
+ };
+ const getLevelCoinRequirement = (levelId) => levelCoinRequirements[levelId] || 0;
+ this._fadeThroughBlack();
+ const overlay = this.add.graphics().setScrollFactor(0).setDepth(150);
+ drawOverlay(overlay, bgHex, isEveryEnd(window.currentlevel[2]));
+ this._levelSelectOverlay = overlay;
+ const tableBottom = this.add.image(cx, - 1, "GJ_GameSheet03", "GJ_topBar_001.png").setScrollFactor(0).setDepth(152).setOrigin(0.5, 0);
+ const groundY = sh + 160;
+ const groundId = (window._groundId || "00");
+ const groundFrame = this.textures.getFrame("groundSquare_" + groundId + "_001.png");
+ const referenceGroundFrame = this.textures.getFrame("groundSquare_00_001.png") || groundFrame;
+ const referenceGroundH = referenceGroundFrame ? referenceGroundFrame.height : 270;
+ const groundTopY = groundY - referenceGroundH;
+ const tileW = groundFrame ? groundFrame.width : 1012;
+ const numTiles = Math.ceil(sw / tileW) + 2;
+ const groundTintHex = (colorHex) => {
+ const r = Math.round(((colorHex >> 16) & 0xff) * 0.72);
+ const g = Math.round(((colorHex >> 8) & 0xff) * 0.72);
+ const b = Math.round(( colorHex & 0xff) * 0.72);
+ return (r << 16) | (g << 8) | b;
+ };
+ const staticGroundTiles = [];
+ const staticGround2Tiles = [];
+ const ground2Key = "groundSquare_" + groundId + "_2_001.png";
+ const hasGround2 = this.textures.exists(ground2Key);
+ for (let gi = 0; gi < numTiles; gi++) {
+ const tileX = gi * tileW;
+ const gt = this.add.image(tileX, groundTopY, "groundSquare_" + groundId + "_001.png")
+ .setScrollFactor(0).setDepth(151).setOrigin(0, 0).setTint(groundTintHex(groundHex));
+ staticGroundTiles.push(gt);
+ if (hasGround2) {
+ const gt2 = this.add.image(tileX, groundTopY, ground2Key)
+ .setScrollFactor(0).setDepth(151.5).setOrigin(0, 0).setTint(groundTintHex(groundHex));
+ staticGround2Tiles.push(gt2);
+ }
+ }
+ const deathsBtn = this.add.image(sw - 40, + 120, "GJ_GameSheet04", "sideBtn_death_001.png")
+ .setScrollFactor(0).setDepth(200)
+ .setInteractive();
+ this._makeBouncyButton(deathsBtn, 1, () => this.openDeathStats());
+ this._applyLockedGray(deathsBtn);
+  const infoBtn = this.add.image(sw - 40, 40, "GJ_GameSheet03", "GJ_infoIcon_001.png")
+ .setScrollFactor(0).setDepth(152)
+ .setInteractive();
+ this._makeBouncyButton(infoBtn, 1, () => this._buildLevelStatsPopup());
+ const floorLineFrame = this.textures.getFrame("GJ_WebSheet", "floorLine_01_001.png");
+ const floorLineW = floorLineFrame ? floorLineFrame.width : 888;
+ const floorLineScale = sw / floorLineW;
+ const staticFloorLine = this.add.image(cx, groundTopY, "GJ_WebSheet", "floorLine_01_001.png")
+ .setScrollFactor(0).setDepth(152).setOrigin(0.5, 0.5).setScale(floorLineScale, 1).setBlendMode(S);
+ const cornerBL = this.add.image(0, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(0, 1).setFlipY(false);
+ const cornerBR = this.add.image(sw, sh, "GJ_GameSheet03", "GJ_sideArt_001.png").setScrollFactor(0).setDepth(152).setOrigin(1, 1).setFlipX(true);
+ const backBtn = this.add.image(50, 48, "GJ_GameSheet03", "GJ_arrow_01_001.png").setScrollFactor(0).setDepth(154).setFlipX(true).setScale(1, -1).setRotation(Math.PI).setInteractive();
+ backBtn.on("pointerdown", () => {
+ backBtn._pressed = true;
+ this.tweens.killTweensOf(backBtn);
+ this.tweens.add({ targets: backBtn, scaleX: 1.26, scaleY: -1.26, duration: 300, ease: "Bounce.Out" });
+ });
+ backBtn.on("pointerout", () => {
+ if (backBtn._pressed) {
+ backBtn._pressed = false;
+ this.tweens.killTweensOf(backBtn);
+ this.tweens.add({ targets: backBtn, scaleX: 1, scaleY: -1, duration: 400, ease: "Bounce.Out" });
+ }
+ });
+ backBtn.on("pointerup", () => {
+ if (backBtn._pressed) {
+ backBtn._pressed = false;
+ this.tweens.killTweensOf(backBtn);
+ backBtn.setScale(1, -1);
+ this._closeLevelSelect();
+ }
+ });
 
-    const downloadsoundtrack = this.add.bitmapText(cx, 585, "bigFont", "Download the soundtracks", 56).setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5).setScale(0.52).setInteractive();
-        this._makeBouncyButton(downloadsoundtrack, 0.52, () => { this._buildsongspopup(1); });
+ const downloadsoundtrack = this.add.bitmapText(cx, 575, "bigFont", "Download the soundtracks", 60)
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5).setScale(0.52);
+ const soundtrackHitbox = this.add.zone(cx, 575, downloadsoundtrack.displayWidth, downloadsoundtrack.displayHeight)
+ .setScrollFactor(0).setDepth(155).setInteractive();
+ soundtrackHitbox._bouncyVisualTargets = [{ target: downloadsoundtrack, baseScaleX: 0.52, baseScaleY: 0.52 }];
+ this._makeBouncyButton(soundtrackHitbox, 1, () => { this._buildsongspopup(1); });
 
-    const arrowL = this.add.image(55, cy - 25, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(true).setInteractive();
-    const arrowR = this.add.image(sw - 55, cy - 25, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(false).setInteractive();
-    const allLevels = window.allLevels || [];
-    const _hiddenLevels = ["level_22", "level_67"];
-    const visibleLevels = allLevels.filter(level => !(level && _hiddenLevels.includes(level[2])));
-    const pageCount = visibleLevels.length + 1;
-    let currentPageIndex = visibleLevels.findIndex(l => l[2] === window.currentlevel[2]);
-    if (currentPageIndex < 0) currentPageIndex = 0;
-    const isComingSoonPage = () => currentPageIndex >= visibleLevels.length;
-    const getPageLevel = () => {
-      if (isComingSoonPage()) return visibleLevels[visibleLevels.length - 1] || window.currentlevel || [];
-      return visibleLevels[currentPageIndex] || window.currentlevel || [];
-    };
-    const applyCurrentPage = () => {
-      this._levelSelectIsComingSoonPage = isComingSoonPage();
-      if (!isComingSoonPage() && visibleLevels[currentPageIndex]) {
-        window.currentlevel = [...visibleLevels[currentPageIndex]];
-      }
-    };
-    applyCurrentPage();
-    const dotY = sh - 20;
+ const arrowL = this.add.image(55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(true).setInteractive();
+ const arrowR = this.add.image(sw - 55, cy - 15, "GJ_GameSheet03", "navArrowBtn_001.png").setScrollFactor(0).setDepth(154).setScale(1.1).setFlipX(false).setInteractive();
+ const allLevels = window.allLevels || [];
+ const _hiddenLevels = ["level_22", "level_67"];
+ const visibleLevels = allLevels.filter(level => !(level && _hiddenLevels.includes(level[2])));
+ const pageCount = visibleLevels.length + 1;
+ let currentPageIndex = visibleLevels.findIndex(l => l[2] === window.currentlevel[2]);
+ if (currentPageIndex < 0) currentPageIndex = 0;
+ const isComingSoonPage = () => currentPageIndex >= visibleLevels.length;
+ const getPageLevel = () => {
+ if (isComingSoonPage()) return visibleLevels[visibleLevels.length - 1] || window.currentlevel || [];
+ return visibleLevels[currentPageIndex] || window.currentlevel || [];
+ };
+ const applyCurrentPage = () => {
+ this._levelSelectIsComingSoonPage = isComingSoonPage();
+ if (!isComingSoonPage() && visibleLevels[currentPageIndex]) {
+ window.currentlevel = [...visibleLevels[currentPageIndex]];
+ }
+ };
+ applyCurrentPage();
+ const dotY = sh - 25;
 
-    const maxDots = Math.min(pageCount, 28);
-    const dotSpacing = 29;
-    const dotStartX = cx - (maxDots - 1) * dotSpacing / 2;
-    const dotObjs = [];
-    const refreshDots = () => {
-      for (const d of dotObjs) d.destroy();
-      dotObjs.length = 0;
-      for (let di = 0; di < maxDots; di++) {
-        const active = di === currentPageIndex;
-        const d = this.add.graphics().setScrollFactor(0).setDepth(153);
-        d.fillStyle(0xffffff, active ? 1 : 0.3);
-        d.fillCircle(dotStartX + di * dotSpacing, dotY, 7);
-        dotObjs.push(d);
-      }
-    };
-    refreshDots();
-    const cardW = Math.min(700, sw - 180);
-    const cardH = 185;
-    const cardX = cx;
-    const cardY = cy - 100;
-    const cardSlideContainer = this.add.container(0, 0).setScrollFactor(0).setDepth(152);
-    const cardBounceContainer = this.add.container(cardX, cardY).setScrollFactor(0).setDepth(0);
-    cardSlideContainer.add(cardBounceContainer);
-    const cardContainer = cardSlideContainer;
-    const cardBg = this.add.graphics();
-    const drawCardBg = (colorHex, dark = false, textOnly = false) => {
-      cardBg.clear();
-      if (textOnly) return;
-      const mul = dark ? 0.10 : 0.22;
-      const r = Math.round(((colorHex >> 16) & 0xff) * mul);
-      const g = Math.round(((colorHex >> 8) & 0xff) * mul);
-      const b = Math.round(( colorHex & 0xff) * mul);
-      cardBg.fillStyle((r << 16) | (g << 8) | b, 0.75);
-      cardBg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 18);
-    };
-    drawCardBg(bgHex, isEveryEnd(window.currentlevel[2]), isComingSoonPage());
-    cardBounceContainer.add(cardBg);
+ const maxDots = Math.min(pageCount, 28);
+ const dotSpacing = 35;
+ const dotStartX = cx - (maxDots - 1) * dotSpacing / 2;
+ const dotObjs = [];
+ const refreshDots = () => {
+ for (const d of dotObjs) d.destroy();
+ dotObjs.length = 0;
+ for (let di = 0; di < maxDots; di++) {
+ const active = di === currentPageIndex;
+ const d = this.add.graphics().setScrollFactor(0).setDepth(153);
+ d.fillStyle(0xffffff, active ? 1 : 0.3);
+ d.fillCircle(dotStartX + di * dotSpacing, dotY, 8.5);
+ dotObjs.push(d);
+ }
+ };
+ refreshDots();
+ const cardW = Math.min(700, sw - 180);
+ const cardH = 190;
+ const cardX = cx;
+ const cardY = cy - 110;
+ const cardSlideContainer = this.add.container(0, 0).setScrollFactor(0).setDepth(152);
+ const cardBounceContainer = this.add.container(cardX, cardY).setScrollFactor(0).setDepth(0);
+ cardSlideContainer.add(cardBounceContainer);
+ const cardContainer = cardSlideContainer;
+ const cardBg = this.add.graphics();
+ const drawCardBg = (colorHex, dark = false, textOnly = false) => {
+ cardBg.clear();
+ if (textOnly) return;
+ const mul = dark ? 0.10 : 0.22;
+ const r = Math.round(((colorHex >> 16) & 0xff) * mul);
+ const g = Math.round(((colorHex >> 8) & 0xff) * mul);
+ const b = Math.round(( colorHex & 0xff) * mul);
+ cardBg.fillStyle((r << 16) | (g << 8) | b, 0.75);
+ cardBg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 18);
+ };
+ drawCardBg(bgHex, isEveryEnd(window.currentlevel[2]), isComingSoonPage());
+ cardBounceContainer.add(cardBg);
 
-    const cardHit = this.add.zone(cardX, cardY, cardW, cardH)
-      .setScrollFactor(0).setDepth(156).setInteractive();
-    const dragState = {
-      pressed: false,
-      dragging: false,
-      startX: 0,
-      lastX: 0,
-      velSamples: [],
-      get vel() {
-        if (!this.velSamples.length) return 0;
-        return this.velSamples.reduce((a, b) => a + b, 0) / this.velSamples.length;
-      },
-      pushVel(v) {
-        this.velSamples.push(v);
-        if (this.velSamples.length > 5) this.velSamples.shift();
-      },
-      reset() {
-        this.pressed = false;
-        this.dragging = false;
-        this.velSamples = [];
-      }
-    };
+ const cardHit = this.add.zone(cardX, cardY, cardW, cardH)
+ .setScrollFactor(0).setDepth(156).setInteractive();
+ const dragState = {
+ pressed: false,
+ dragging: false,
+ startX: 0,
+ lastX: 0,
+ velSamples: [],
+ get vel() {
+ if (!this.velSamples.length) return 0;
+ return this.velSamples.reduce((a, b) => a + b, 0) / this.velSamples.length;
+ },
+ pushVel(v) {
+ this.velSamples.push(v);
+ if (this.velSamples.length > 5) this.velSamples.shift();
+ },
+ reset() {
+ this.pressed = false;
+ this.dragging = false;
+ this.velSamples = [];
+ }
+ };
 
-    const onDragStart = (ptr) => {
-      dragState.pressed = true;
-      dragState.startX = ptr.x;
-      dragState.lastX = ptr.x;
-      dragState.dragging = false;
-      dragState.velSamples = [];
-    };
-    cardHit.on("pointerdown", (ptr) => {
-      onDragStart(ptr);
-      if (isComingSoonPage()) return;
-      const levelId = window.currentlevel?.[2];
-      if (getLevelCoinRequirement(levelId) > (Number(window._totalsecretcoins) || 0)) return;
-      this.tweens.killTweensOf(cardBounceContainer, "scale");
-      this.tweens.add({ targets: cardBounceContainer, scale: 1.26, duration: 300, ease: "Bounce.Out" });
-    });
+ const onDragStart = (ptr) => {
+ dragState.pressed = true;
+ dragState.startX = ptr.x;
+ dragState.lastX = ptr.x;
+ dragState.dragging = false;
+ dragState.velSamples = [];
+ };
+ cardHit.on("pointerdown", (ptr) => {
+ onDragStart(ptr);
+ if (isComingSoonPage()) return;
+ const levelId = window.currentlevel?.[2];
+ if (getLevelCoinRequirement(levelId) > (Number(window._totalsecretcoins) || 0)) return;
+ this.tweens.killTweensOf(cardBounceContainer, "scale");
+ this.tweens.add({ targets: cardBounceContainer, scale: 1.26, duration: 300, ease: "Bounce.Out" });
+ });
 
-    const onDragMove = (ptr) => {
-      if (!dragState.pressed) return;
-      const dx = ptr.x - dragState.startX;
-      const frameDelta = ptr.x - dragState.lastX;
-      dragState.pushVel(frameDelta);
-      dragState.lastX = ptr.x;
-      if (!dragState.dragging && Math.abs(dx) > 12) {
-        dragState.dragging = true;
-        this.tweens.killTweensOf(cardBounceContainer, "scale");
-        this.tweens.add({ targets: cardBounceContainer, scale: 1, duration: 200, ease: "Quad.Out" });
-      }
-      if (dragState.dragging) {
-        cardContainer.x = dx;
-      }
-    };
-    const onDragUp = (ptr) => {
-      if (!dragState.pressed) return;
-      const wasDragging = dragState.dragging;
-      const totalDx = ptr.x - dragState.startX;
-      const vel = dragState.vel;
-      dragState.reset();
-      if (wasDragging) {
-        const dragThreshold = cardW * 0.18;
-        if (Math.abs(totalDx) > dragThreshold || Math.abs(vel) > 3) {
-          const dir = totalDx < 0 ? 1 : -1;
-          switchLevel(dir, cardContainer.x, vel);
-        } else {
-          if (_currentAnimUpdate) {
-            this.events.off("preupdate", _currentAnimUpdate);
-            _currentAnimUpdate = null;
-          }
-          let snapX = cardContainer.x;
-          let snapVel = vel * 40;
-          const snapUpdate = (time, delta) => {
-            const dt = Math.min(delta / 1000, 0.05);
-            const tension = 400;
-            const friction = 18;
-            const force = -tension * snapX - friction * snapVel;
-            snapVel += force * dt;
-            snapX += snapVel * dt;
-            if (Math.abs(snapX) < 0.5 && Math.abs(snapVel) < 5) {
-              snapX = 0;
-              this.events.off("preupdate", snapUpdate);
-              if (_currentAnimUpdate === snapUpdate) _currentAnimUpdate = null;
-            }
-            cardContainer.x = snapX;
-          };
-          _currentAnimUpdate = snapUpdate;
-          this.events.on("preupdate", snapUpdate);
-        }
-      } else {
-        if (ptr.x >= cardX - cardW/2 && ptr.x <= cardX + cardW/2 &&
-            ptr.y >= cardY - cardH/2 && ptr.y <= cardY + cardH/2) {
-            if (isComingSoonPage()) {
-              return;
-            }
+ const onDragMove = (ptr) => {
+ if (!dragState.pressed) return;
+ const dx = ptr.x - dragState.startX;
+ const frameDelta = ptr.x - dragState.lastX;
+ dragState.pushVel(frameDelta);
+ dragState.lastX = ptr.x;
+ if (!dragState.dragging && Math.abs(dx) > 12) {
+ dragState.dragging = true;
+ this.tweens.killTweensOf(cardBounceContainer, "scale");
+ this.tweens.add({ targets: cardBounceContainer, scale: 1, duration: 200, ease: "Quad.Out" });
+ }
+ if (dragState.dragging) {
+ cardContainer.x = dx;
+ }
+ };
+ const onDragUp = (ptr) => {
+ if (!dragState.pressed) return;
+ const wasDragging = dragState.dragging;
+ const totalDx = ptr.x - dragState.startX;
+ const vel = dragState.vel;
+ dragState.reset();
+ if (wasDragging) {
+ const dragThreshold = cardW * 0.18;
+ if (Math.abs(totalDx) > dragThreshold || Math.abs(vel) > 3) {
+ const dir = totalDx < 0 ? 1 : -1;
+ switchLevel(dir, cardContainer.x, vel);
+ } else {
+ if (_currentAnimUpdate) {
+ this.events.off("preupdate", _currentAnimUpdate);
+ _currentAnimUpdate = null;
+ }
+ let snapX = cardContainer.x;
+ let snapVel = vel * 40;
+ const snapUpdate = (time, delta) => {
+ const dt = Math.min(delta / 1000, 0.05);
+ const tension = 400;
+ const friction = 18;
+ const force = -tension * snapX - friction * snapVel;
+ snapVel += force * dt;
+ snapX += snapVel * dt;
+ if (Math.abs(snapX) < 0.5 && Math.abs(snapVel) < 5) {
+ snapX = 0;
+ this.events.off("preupdate", snapUpdate);
+ if (_currentAnimUpdate === snapUpdate) _currentAnimUpdate = null;
+ }
+ cardContainer.x = snapX;
+ };
+ _currentAnimUpdate = snapUpdate;
+ this.events.on("preupdate", snapUpdate);
+ }
+ } else {
+ if (ptr.x >= cardX - cardW/2 && ptr.x <= cardX + cardW/2 &&
+ ptr.y >= cardY - cardH/2 && ptr.y <= cardY + cardH/2) {
+ if (isComingSoonPage()) {
+ return;
+ }
 
-            const requiredCoins = getLevelCoinRequirement(window.currentlevel?.[2]);
-            const collectedCoins = Number(window._totalsecretcoins) || 0;
-            if (requiredCoins > collectedCoins) {
-              return;
-            }
+ const requiredCoins = getLevelCoinRequirement(window.currentlevel?.[2]);
+ const collectedCoins = Number(window._totalsecretcoins) || 0;
+ if (requiredCoins > collectedCoins) {
+ return;
+ }
 
-            this.input.enabled = false;
-            this.tweens.killTweensOf(cardBounceContainer, "scale");
-            cardBounceContainer.setScale(1);
+ this.input.enabled = false;
+ this.tweens.killTweensOf(cardBounceContainer, "scale");
+ cardBounceContainer.setScale(1);
 
-            const lvl = window.currentlevel;
-            const songID = lvl[0];
-            const levelFileName = lvl[2];
-            const songFileName = lvl[4] ? lvl[4] : lvl[1].replaceAll(" ", "");
+ const lvl = window.currentlevel;
+ const songID = lvl[0];
+ const levelFileName = lvl[2];
+ const songFileName = lvl[4] ? lvl[4] : lvl[1].replaceAll(" ", "");
 
-            const loadingText = this.add.bitmapText(cx, cy, "goldFont", "Downloading Level Assets...", 20).setOrigin(0.5).setDepth(200);
+ const loadingText = this.add.bitmapText(cx, cy, "goldFont", "Downloading Level Assets...", 20).setOrigin(0.5).setDepth(200);
 
-            this.load.text(levelFileName, "assets/levels/" + levelFileName.split("_")[1] + ".txt");
-            this.load.audio(songID, "assets/sound/music/" + songFileName + ".mp3");
+ this.load.text(levelFileName, "assets/levels/" + levelFileName.split("_")[1] + ".txt");
+ this.load.audio(songID, "assets/sound/music/" + songFileName + ".mp3");
 
-            this.load.once("complete", () => {
-                loadingText.destroy();
-                this._audio.playEffect("playSound_01", { volume: 1 });
-                this._closeLevelSelect(true);
-                this._audio.stopMusic();
-                this.input.enabled = true;
-                this.game.registry.set("autoStartGame", true);
-                this.scene.restart();
-            });
+ this.load.once("complete", () => {
+ loadingText.destroy();
+ this._audio.playEffect("playSound_01", { volume: 1 });
+ this._closeLevelSelect(true);
+ this._audio.stopMusic();
+ this.input.enabled = true;
+ this.game.registry.set("autoStartGame", true);
+ this.scene.restart();
+ });
 
-            this.load.start();
-        } else {
-          this.tweens.killTweensOf(cardBounceContainer, "scale");
-          this.tweens.add({ targets: cardBounceContainer, scale: 1, duration: 200, ease: "Quad.Out" });
-        }
-      }
-    };
-    this.input.on("pointermove", onDragMove);
-    this.input.on("pointerup", onDragUp);
-    const _origClose = this._closeLevelSelect.bind(this);
-    const _patchedClose = (doTransition) => {
-      this.input.off("pointermove", onDragMove);
-      this.input.off("pointerup", onDragUp);
-      this._closeLevelSelect = _origClose;
-      _origClose(doTransition);
-    };
-    this._closeLevelSelect = _patchedClose;
-    const cardContentObjs = [];
-    const buildCardContent = () => {
-      for (const o of cardContentObjs) { this.tweens.killTweensOf(o); o.destroy(); }
-      cardContentObjs.length = 0;
-      if (isComingSoonPage()) {
-        this.tweens.killTweensOf(cardBounceContainer, "scale");
-        cardBounceContainer.setScale(1);
-        const comingSoonLabel = this.add.bitmapText(0, 0, "bigFont", "Coming Soon!", 56)
-          .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
-        comingSoonLabel.setScale(Math.min(1, (cardW - 40) / comingSoonLabel.width));
-        cardContentObjs.push(comingSoonLabel);
-        cardBounceContainer.add(comingSoonLabel);
-        return;
-      }
-      const lvl = window.currentlevel;
-      const levelId = lvl[2] || "level_1";
-      const requiredCoins = getLevelCoinRequirement(levelId);
-      const collectedCoins = Number(window._totalsecretcoins) || 0;
-      const levellocked = requiredCoins > collectedCoins;
-      const levelDifficultyMap = {
-        "level_1": "diffIcon_01_btn_001",
-        "level_2": "diffIcon_01_btn_001",
-        "level_3": "diffIcon_02_btn_001",
-        "level_4": "diffIcon_02_btn_001",
-        "level_5": "diffIcon_03_btn_001",
-        "level_6": "diffIcon_03_btn_001",
-        "level_7": "diffIcon_04_btn_001",
-        "level_8": "diffIcon_04_btn_001",
-        "level_9": "diffIcon_04_btn_001",
-        "level_10": "diffIcon_05_btn_001",
-        "level_11": "diffIcon_05_btn_001",
-        "level_12": "diffIcon_05_btn_001",
-        "level_13": "diffIcon_05_btn_001",
-        "level_14": "diffIcon_06_btn_001",
-        "level_15": "diffIcon_05_btn_001",
-        "level_16": "diffIcon_05_btn_001",
-        "level_17": "diffIcon_04_btn_001",
-        "level_18": "diffIcon_06_btn_001",
-        "level_19": "diffIcon_04_btn_001",
-        "level_20": "diffIcon_06_btn_001",
-        "level_21": "diffIcon_05_btn_001",
-        "level_22": "diffIcon_05_btn_001",
-        "level_99": "diffIcon_10_btn_001",
-        "level_100": "diffIcon_10_btn_001",
-        "level_137409445": "diffIcon_00_btn_001",
-        "level_5703070": "diffIcon_07_btn_001",
-        "level_137677336": "diffIcon_00_btn_001",
-        "level_116489424": "diffIcon_00_btn_001",
-        "level_4284013": "diffIcon_06_btn_001",
-        "level_56199846": "diffIcon_04_btn_001",
-        "level_23": "diffIcon_10_btn_001"
-      };
-      const diffIconKey = levelDifficultyMap[levelId] || "diffIcon_05_btn_001";
-      const diffFrame = diffIconKey + ".png";
-      const iconX = cardX - cardW / 2 + 52;
-      if (levellocked) {
-        const lock = this.add.image(0, -8, "GJ_GameSheet03", "GJLargeLock_001.png")
-          .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
-        const lockFrame = this.textures.getFrame("GJ_GameSheet03", "GJLargeLock_001.png");
-        if (lockFrame) lock.setScale(Math.min(1, (cardH - 20) / lockFrame.height));
-        cardContentObjs.push(lock);
-        cardBounceContainer.add(lock);
-      } else {
-        const isHardDemon = diffIconKey === "diffIcon_06_btn_001";
-        const demonIcon = this.add.image(iconX - cardX, 0, "GJ_GameSheet03", diffFrame)
-          .setScrollFactor(0).setDepth(155).setScale(1).setOrigin(0.5, 0.5);
-        cardContentObjs.push(demonIcon);
-        cardBounceContainer.add(demonIcon);
-        const maxIconH = cardH - 16;
-        const maxIconW = 80;
-        const iconFrame = this.textures.getFrame("GJ_GameSheet03", diffFrame);
-        let finalIconScale = 1.115;
-        if (iconFrame) {
-          const scaleForH = maxIconH / iconFrame.height;
-          const scaleForW = maxIconW / iconFrame.width;
-          finalIconScale = Math.min(1.115, scaleForH, scaleForW);
-          demonIcon.setScale(finalIconScale);
-        }
-        const iconDisplayW = (iconFrame ? iconFrame.width : 80) * finalIconScale;
-        const iconDisplayH = (iconFrame ? iconFrame.height : 80) * finalIconScale;
-        const nameLabel = this.add.bitmapText(0, 0, "bigFont", lvl[1], 60)
-          .setScrollFactor(0).setDepth(155).setOrigin(0, 0.5);
-        const gap = 25;
-        const cardPad = 16;
-        const maxGroupW = cardW - cardPad * 2 - 100;
-        const maxGroupH = cardH - cardPad * 2;
-        const maxLabelW = Math.max(1, maxGroupW - iconDisplayW - gap);
-        const labelScale = Math.min(1, maxLabelW / nameLabel.width, maxGroupH / nameLabel.height);
-        const totalW = iconDisplayW + gap + nameLabel.width * labelScale;
-        const groupStartX = cardX - totalW / 2;
-        demonIcon.setScale(finalIconScale);
-        demonIcon.setPosition(groupStartX + iconDisplayW / 2 - cardX, 0);
-        nameLabel.setScale(labelScale);
-        nameLabel.setPosition(groupStartX + iconDisplayW + gap - cardX, 0);
-        cardContentObjs.push(nameLabel);
-        cardBounceContainer.add(nameLabel);
-      }
+ this.load.start();
+ } else {
+ this.tweens.killTweensOf(cardBounceContainer, "scale");
+ this.tweens.add({ targets: cardBounceContainer, scale: 1, duration: 200, ease: "Quad.Out" });
+ }
+ }
+ };
+ this.input.on("pointermove", onDragMove);
+ this.input.on("pointerup", onDragUp);
+ const _origClose = this._closeLevelSelect.bind(this);
+ const _patchedClose = (doTransition) => {
+ this.input.off("pointermove", onDragMove);
+ this.input.off("pointerup", onDragUp);
+ this._closeLevelSelect = _origClose;
+ _origClose(doTransition);
+ };
+ this._closeLevelSelect = _patchedClose;
+ const cardContentObjs = [];
+ const buildCardContent = () => {
+ for (const o of cardContentObjs) { this.tweens.killTweensOf(o); o.destroy(); }
+ cardContentObjs.length = 0;
+ if (isComingSoonPage()) {
+ this.tweens.killTweensOf(cardBounceContainer, "scale");
+ cardBounceContainer.setScale(1);
+ const comingSoonLabel = this.add.bitmapText(0, 0, "bigFont", "Coming Soon!", 56)
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
+ comingSoonLabel.setScale(Math.min(1, (cardW - 40) / comingSoonLabel.width));
+ cardContentObjs.push(comingSoonLabel);
+ cardBounceContainer.add(comingSoonLabel);
+ return;
+ }
+ const lvl = window.currentlevel;
+ const levelId = lvl[2] || "level_1";
+ const requiredCoins = getLevelCoinRequirement(levelId);
+ const collectedCoins = Number(window._totalsecretcoins) || 0;
+ const levellocked = requiredCoins > collectedCoins;
+ const levelDifficultyMap = {
+ "level_1": "diffIcon_01_btn_001",
+ "level_2": "diffIcon_01_btn_001",
+ "level_3": "diffIcon_02_btn_001",
+ "level_4": "diffIcon_02_btn_001",
+ "level_5": "diffIcon_03_btn_001",
+ "level_6": "diffIcon_03_btn_001",
+ "level_7": "diffIcon_04_btn_001",
+ "level_8": "diffIcon_04_btn_001",
+ "level_9": "diffIcon_04_btn_001",
+ "level_10": "diffIcon_05_btn_001",
+ "level_11": "diffIcon_05_btn_001",
+ "level_12": "diffIcon_05_btn_001",
+ "level_13": "diffIcon_05_btn_001",
+ "level_14": "diffIcon_06_btn_001",
+ "level_15": "diffIcon_05_btn_001",
+ "level_16": "diffIcon_05_btn_001",
+ "level_17": "diffIcon_04_btn_001",
+ "level_18": "diffIcon_06_btn_001",
+ "level_19": "diffIcon_04_btn_001",
+ "level_20": "diffIcon_06_btn_001",
+ "level_21": "diffIcon_05_btn_001",
+ "level_22": "diffIcon_05_btn_001",
+ "level_99": "diffIcon_10_btn_001",
+ "level_100": "diffIcon_10_btn_001",
+ "level_137409445": "diffIcon_00_btn_001",
+ "level_5703070": "diffIcon_07_btn_001",
+ "level_137677336": "diffIcon_00_btn_001",
+ "level_116489424": "diffIcon_00_btn_001",
+ "level_4284013": "diffIcon_06_btn_001",
+ "level_56199846": "diffIcon_04_btn_001",
+ "level_23": "diffIcon_10_btn_001"
+ };
+ const diffIconKey = levelDifficultyMap[levelId] || "diffIcon_05_btn_001";
+ const diffFrame = diffIconKey + ".png";
+ const iconX = cardX - cardW / 2 + 52;
+ if (levellocked) {
+ const lock = this.add.image(0, -8, "GJ_GameSheet03", "GJLargeLock_001.png")
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
+ const lockFrame = this.textures.getFrame("GJ_GameSheet03", "GJLargeLock_001.png");
+ if (lockFrame) lock.setScale(Math.min(1, (cardH - 20) / lockFrame.height));
+ cardContentObjs.push(lock);
+ cardBounceContainer.add(lock);
+ } else {
+ const isHardDemon = diffIconKey === "diffIcon_06_btn_001";
+ const demonIcon = this.add.image(iconX - cardX, 0, "GJ_GameSheet03", diffFrame)
+ .setScrollFactor(0).setDepth(155).setScale(1).setOrigin(0.5, 0.5);
+ cardContentObjs.push(demonIcon);
+ cardBounceContainer.add(demonIcon);
+ const maxIconH = cardH - 16;
+ const maxIconW = 80;
+ const iconFrame = this.textures.getFrame("GJ_GameSheet03", diffFrame);
+ let finalIconScale = 1.115;
+ if (iconFrame) {
+ const scaleForH = maxIconH / iconFrame.height;
+ const scaleForW = maxIconW / iconFrame.width;
+ finalIconScale = Math.min(1.115, scaleForH, scaleForW);
+ demonIcon.setScale(finalIconScale);
+ }
+ const iconDisplayW = (iconFrame ? iconFrame.width : 80) * finalIconScale;
+ const iconDisplayH = (iconFrame ? iconFrame.height : 80) * finalIconScale;
+ const nameLabel = this.add.bitmapText(0, 0, "bigFont", lvl[1], 60)
+ .setScrollFactor(0).setDepth(155).setOrigin(0, 0.5);
+ const gap = 25;
+ const cardPad = 16;
+ const maxGroupW = cardW - cardPad * 2 - 100;
+ const maxGroupH = cardH - cardPad * 2;
+ const maxLabelW = Math.max(1, maxGroupW - iconDisplayW - gap);
+ const labelScale = Math.min(1, maxLabelW / nameLabel.width, maxGroupH / nameLabel.height);
+ const totalW = iconDisplayW + gap + nameLabel.width * labelScale;
+ const groupStartX = cardX - totalW / 2;
+ demonIcon.setScale(finalIconScale);
+ demonIcon.setPosition(groupStartX + iconDisplayW / 2 - cardX, 0);
+ nameLabel.setScale(labelScale);
+ nameLabel.setPosition(groupStartX + iconDisplayW + gap - cardX, 0);
+ cardContentObjs.push(nameLabel);
+ cardBounceContainer.add(nameLabel);
+ }
 
-      let collectedSecretCoins = [];
-      try {
-        const savedCoins = JSON.parse(localStorage.getItem("gd_secretCoins_" + levelId) || "[]");
-        const savedSlotsKey = "gd_secretCoins_" + levelId + "_slots";
-        const savedSlots = JSON.parse(localStorage.getItem(savedSlotsKey) || "null");
-        if (Array.isArray(savedSlots)) {
-          collectedSecretCoins = savedSlots.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 3);
-        } else if (levelId === window.currentlevel?.[2] && Array.isArray(this._level?._coinSprites)) {
-          const savedIds = new Set(Array.isArray(savedCoins) ? savedCoins.map(String) : []);
-          collectedSecretCoins = this._level._coinSprites
-            .filter(sprite => sprite?._secretCoinId !== undefined && savedIds.has(String(sprite._secretCoinId)))
-            .map(sprite => sprite._secretCoinSlot)
-            .filter(slot => Number.isInteger(slot));
-        }
-      } catch (_error) {}
-      if (levellocked) {
-        const coinCount = this.add.bitmapText(cardW / 2 - 117, 63, "bigFont", `${collectedCoins}/${requiredCoins}`, 42)
-          .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
-        const coinIcon = this.add.image(cardW / 2 - 31, 63, "GJ_GameSheet03", "GJ_coinsIcon_001.png")
-          .setScrollFactor(0).setDepth(155).setOrigin(0.5);
-        cardContentObjs.push(coinCount, coinIcon);
-        cardBounceContainer.add([coinCount, coinIcon]);
-      }
-      for (let coinIndex = 0; !levellocked && coinIndex < 3; coinIndex++) {
-        const coinIcon = this.add.image(
-          cardW / 2 - 131 + coinIndex * 50,
-          63,
-          "GJ_GameSheet03",
-          collectedSecretCoins.includes(coinIndex) ? "GJ_coinsIcon_001.png" : "GJ_coinsIcon_gray_001.png"
-        ).setScrollFactor(0).setDepth(155).setOrigin(0.5);
-        cardContentObjs.push(coinIcon);
-        cardBounceContainer.add(coinIcon);
-      }
-    };
-    const barAreaY = cardY + cardH / 2 + 100 - 10;
-    const barW2 = cardW;
-    const barH2 = 36;
-    const barX0 = cx - barW2 / 2;
-    let barObjs = [];
-    const buildBar = () => {
-      for (const o of barObjs) { this.tweens.killTweensOf(o); o.destroy(); }
-      barObjs.length = 0;
-      if (isComingSoonPage()) return;
-      const bestNormal = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
-      const modeLabel = this.add.bitmapText(cx, barAreaY - 40, "bigFont", "Normal Mode", 30)
-        .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
-      barObjs.push(modeLabel);
-      cardContainer.add(modeLabel);
-      const barBg = this.add.graphics().setScrollFactor(0).setDepth(154);
-      barBg.fillStyle(0x000000, 0.5);
-      barBg.fillRoundedRect(barX0, barAreaY - barH2 / 2, barW2, barH2, barH2 / 2);
-      barObjs.push(barBg);
-      cardContainer.add(barBg);
-      const padding = 3;
-      const innerH2 = barH2 - padding * 2;
-      const innerW2 = barW2 - padding * 2;
-      const innerRadius = innerH2 / 2;
-      const fillW = Math.max(innerH2, innerW2 * bestNormal / 100);
-    if(bestNormal > 0) {
-      const barFg = this.add.graphics().setScrollFactor(0).setDepth(155);
-      barFg.fillStyle(0x00FF00, 1);
-      const rightR = (bestNormal >= 100) ? innerRadius : 0;
-      barFg.fillRoundedRect(barX0 + padding, barAreaY - barH2 / 2 + padding, fillW, innerH2, {
-        tl: innerRadius,
-        bl: innerRadius,
-        tr: rightR,
-        br: rightR
-      });
+ let collectedSecretCoins = [];
+ try {
+ const savedCoins = JSON.parse(localStorage.getItem("gd_secretCoins_" + levelId) || "[]");
+ const savedSlotsKey = "gd_secretCoins_" + levelId + "_slots";
+ const savedSlots = JSON.parse(localStorage.getItem(savedSlotsKey) || "null");
+ if (Array.isArray(savedSlots)) {
+ collectedSecretCoins = savedSlots.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 3);
+ } else if (levelId === window.currentlevel?.[2] && Array.isArray(this._level?._coinSprites)) {
+ const savedIds = new Set(Array.isArray(savedCoins) ? savedCoins.map(String) : []);
+ collectedSecretCoins = this._level._coinSprites
+ .filter(sprite => sprite?._secretCoinId !== undefined && savedIds.has(String(sprite._secretCoinId)))
+ .map(sprite => sprite._secretCoinSlot)
+ .filter(slot => Number.isInteger(slot));
+ }
+ } catch (_error) {}
+ if (levellocked) {
+ const coinCount = this.add.bitmapText(cardW / 2 - 117, 63, "bigFont", `${collectedCoins}/${requiredCoins}`, 42)
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
+ const coinIcon = this.add.image(cardW / 2 - 31, 63, "GJ_GameSheet03", "GJ_coinsIcon_001.png")
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5);
+ cardContentObjs.push(coinCount, coinIcon);
+ cardBounceContainer.add([coinCount, coinIcon]);
+ }
+ for (let coinIndex = 0; !levellocked && coinIndex < 3; coinIndex++) {
+ const coinIcon = this.add.image(
+ cardW / 2 - 131 + coinIndex * 50,
+ 63,
+ "GJ_GameSheet03",
+ collectedSecretCoins.includes(coinIndex) ? "GJ_coinsIcon_001.png" : "GJ_coinsIcon_gray_001.png"
+ ).setScrollFactor(0).setDepth(155).setOrigin(0.5);
+ cardContentObjs.push(coinIcon);
+ cardBounceContainer.add(coinIcon);
+ }
+ };
+ const barAreaY = cardY + cardH / 2 + 100 - 10;
+ const barW2 = cardW;
+ const barH2 = 38;
+ const barX0 = cx - barW2 / 2;
+ let barObjs = [];
+ const buildBar = () => {
+ for (const o of barObjs) { this.tweens.killTweensOf(o); o.destroy(); }
+ barObjs.length = 0;
+ if (isComingSoonPage()) return;
+ const bestNormal = parseFloat(localStorage.getItem("bestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+ const modeLabel = this.add.bitmapText(cx, barAreaY - 40, "bigFont", "Normal Mode", 32)
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
+ barObjs.push(modeLabel);
+ cardContainer.add(modeLabel);
+ const barBg = this.add.graphics().setScrollFactor(0).setDepth(154);
+ barBg.fillStyle(0x000000, 0.5);
+ barBg.fillRoundedRect(barX0, barAreaY - barH2 / 2, barW2, barH2, barH2 / 2);
+ barObjs.push(barBg);
+ cardContainer.add(barBg);
+ const padding = 3;
+ const innerH2 = barH2 - padding * 2;
+ const innerW2 = barW2 - padding * 2;
+ const innerRadius = innerH2 / 2;
+ const fillW = Math.max(innerH2, innerW2 * bestNormal / 100);
+ if(bestNormal > 0) {
+ const barFg = this.add.graphics().setScrollFactor(0).setDepth(155);
+ barFg.fillStyle(0x00FF00, 1);
+ const rightR = (bestNormal >= 100) ? innerRadius : 0;
+ barFg.fillRoundedRect(barX0 + padding, barAreaY - barH2 / 2 + padding, fillW, innerH2, {
+ tl: innerRadius,
+ bl: innerRadius,
+ tr: rightR,
+ br: rightR
+ });
 
-      barObjs.push(barFg);
-        cardContainer.add(barFg);
-      }
-      const pctLabel = this.add.bitmapText(cx, barAreaY, "bigFont", Math.round(bestNormal) + "%", 22)
-        .setScrollFactor(0).setDepth(156).setOrigin(0.5, 0.5);
-      barObjs.push(pctLabel);
-      cardContainer.add(pctLabel);
-      const bestPractice = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
-      const practBarAreaY = barAreaY + barH2 + 48;
-      const practModeLabel = this.add.bitmapText(cx, practBarAreaY - 40, "bigFont", "Practice Mode", 30)
-        .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
-      barObjs.push(practModeLabel);
-      cardContainer.add(practModeLabel);
-      const practBarBg = this.add.graphics().setScrollFactor(0).setDepth(154);
-      practBarBg.fillStyle(0x000000, 0.5);
-      practBarBg.fillRoundedRect(barX0, practBarAreaY - barH2 / 2, barW2, barH2, barH2 / 2);
-      barObjs.push(practBarBg);
-      cardContainer.add(practBarBg);
-      if (bestPractice > 0) {
-        const practFillW = Math.max(innerH2, innerW2 * bestPractice / 100);
-        const practBarFg = this.add.graphics().setScrollFactor(0).setDepth(155);
-        practBarFg.fillStyle(0x00FFFF, 1);
-        const practRightR = (bestPractice >= 100) ? innerRadius : 0;
-        practBarFg.fillRoundedRect(barX0 + padding, practBarAreaY - barH2 / 2 + padding, practFillW, innerH2, {
-          tl: innerRadius, bl: innerRadius, tr: practRightR, br: practRightR
-        });
-        barObjs.push(practBarFg);
-        cardContainer.add(practBarFg);
-      }
-      const practPctLabel = this.add.bitmapText(cx, practBarAreaY, "bigFont", Math.round(bestPractice) + "%", 22)
-        .setScrollFactor(0).setDepth(156).setOrigin(0.5, 0.5);
-      barObjs.push(practPctLabel);
-      cardContainer.add(practPctLabel);
-    };
-    buildCardContent();
-    buildBar();
-    let _currentAnimUpdate = null;
-    const switchLevel = (dir, startX = null, dragVel = 0) => {
-      if (pageCount <= 0) return;
+ barObjs.push(barFg);
+ cardContainer.add(barFg);
+ }
+ const pctLabel = this.add.bitmapText(cx, barAreaY, "bigFont", Math.round(bestNormal) + "%", 28)
+ .setScrollFactor(0).setDepth(156).setOrigin(0.5, 0.5);
+ barObjs.push(pctLabel);
+ cardContainer.add(pctLabel);
+ const bestPractice = parseFloat(localStorage.getItem("practiceBestPercent_" + (window.currentlevel[2] || "level_1")) || "0");
+ const practBarAreaY = barAreaY + barH2 + 48;
+ const practModeLabel = this.add.bitmapText(cx, practBarAreaY - 40, "bigFont", "Practice Mode", 32)
+ .setScrollFactor(0).setDepth(155).setOrigin(0.5, 0.5);
+ barObjs.push(practModeLabel);
+ cardContainer.add(practModeLabel);
+ const practBarBg = this.add.graphics().setScrollFactor(0).setDepth(154);
+ practBarBg.fillStyle(0x000000, 0.5);
+ practBarBg.fillRoundedRect(barX0, practBarAreaY - barH2 / 2, barW2, barH2, barH2 / 2);
+ barObjs.push(practBarBg);
+ cardContainer.add(practBarBg);
+ if (bestPractice > 0) {
+ const practFillW = Math.max(innerH2, innerW2 * bestPractice / 100);
+ const practBarFg = this.add.graphics().setScrollFactor(0).setDepth(155);
+ practBarFg.fillStyle(0x00FFFF, 1);
+ const practRightR = (bestPractice >= 100) ? innerRadius : 0;
+ practBarFg.fillRoundedRect(barX0 + padding, practBarAreaY - barH2 / 2 + padding, practFillW, innerH2, {
+ tl: innerRadius, bl: innerRadius, tr: practRightR, br: practRightR
+ });
+ barObjs.push(practBarFg);
+ cardContainer.add(practBarFg);
+ }
+ const practPctLabel = this.add.bitmapText(cx, practBarAreaY, "bigFont", Math.round(bestPractice) + "%", 28)
+ .setScrollFactor(0).setDepth(156).setOrigin(0.5, 0.5);
+ barObjs.push(practPctLabel);
+ cardContainer.add(practPctLabel);
+ };
+ buildCardContent();
+ buildBar();
+ let _currentAnimUpdate = null;
+ const switchLevel = (dir, startX = null, dragVel = 0) => {
+ if (pageCount <= 0) return;
 
-      if (_currentAnimUpdate) {
-        this.events.off("preupdate", _currentAnimUpdate);
-        _currentAnimUpdate = null;
-      }
-      currentPageIndex = (currentPageIndex + dir + pageCount) % pageCount;
-      applyCurrentPage();
-      const pageLevel = getPageLevel();
-      const newColors = this._parseLevelColors(pageLevel[2]);
-      const dark = isEveryEnd(pageLevel[2]);
-      const slideDist = cardW - 200;
-      const slideOutTarget = -dir * slideDist;
-      const slideInStart = dir * slideDist;
-      this.tweens.killTweensOf(cardContainer);
-      let state = "out";
-      let currentX = startX !== null ? startX : cardContainer.x;
-      const dragSpeedBoost = Math.abs(dragVel) * 60;
-      const slideOutSpeed = slideDist * 14 + dragSpeedBoost;
-      const slideInVel = slideDist * 6 + dragSpeedBoost;
-      let vel = 0;
-      const scrollAnimUpdate = (time, delta) => {
-        const dt = Math.min(delta / 1000, 0.05);
-        if (state === "out") {
-          currentX += (-dir) * slideOutSpeed * dt;
-          if ((dir > 0 && currentX <= slideOutTarget) || (dir < 0 && currentX >= slideOutTarget)) {
-            for (const o of cardContentObjs) {
-              cardBounceContainer.remove(o, false);
-              o.destroy();
-            }
-            for (const o of barObjs) {
-              cardSlideContainer.remove(o, false);
-              o.destroy();
-            }
-            cardContentObjs.length = 0;
-            barObjs.length = 0;
-            drawCardBg(newColors.bgHex, dark, isComingSoonPage());
-            buildCardContent();
-            buildBar();
-            drawOverlay(overlay, newColors.bgHex, dark);
-            for (const gt of staticGroundTiles) gt.setTint(groundTintHex(newColors.groundHex));
-            for (const gt of staticGround2Tiles) gt.setTint(groundTintHex(newColors.groundHex));
-            refreshDots();
-            state = "in";
-            currentX = slideInStart;
-            vel = (-dir) * slideInVel;
-          }
-        } else if (state === "in") {
-          const tension = 300;
-          const friction = 15;
-          const force = -tension * currentX - friction * vel;
-          vel += force * dt;
-          currentX += vel * dt;
+ if (_currentAnimUpdate) {
+ this.events.off("preupdate", _currentAnimUpdate);
+ _currentAnimUpdate = null;
+ }
+ currentPageIndex = (currentPageIndex + dir + pageCount) % pageCount;
+ applyCurrentPage();
+ const pageLevel = getPageLevel();
+ const newColors = this._parseLevelColors(pageLevel[2]);
+ const dark = isEveryEnd(pageLevel[2]);
+ const slideDist = cardW - 200;
+ const slideOutTarget = -dir * slideDist;
+ const slideInStart = dir * slideDist;
+ this.tweens.killTweensOf(cardContainer);
+ let state = "out";
+ let currentX = startX !== null ? startX : cardContainer.x;
+ const dragSpeedBoost = Math.abs(dragVel) * 60;
+ const slideOutSpeed = slideDist * 14 + dragSpeedBoost;
+ const slideInVel = slideDist * 6 + dragSpeedBoost;
+ let vel = 0;
+ const scrollAnimUpdate = (time, delta) => {
+ const dt = Math.min(delta / 1000, 0.05);
+ if (state === "out") {
+ currentX += (-dir) * slideOutSpeed * dt;
+ if ((dir > 0 && currentX <= slideOutTarget) || (dir < 0 && currentX >= slideOutTarget)) {
+ for (const o of cardContentObjs) {
+ cardBounceContainer.remove(o, false);
+ o.destroy();
+ }
+ for (const o of barObjs) {
+ cardSlideContainer.remove(o, false);
+ o.destroy();
+ }
+ cardContentObjs.length = 0;
+ barObjs.length = 0;
+ drawCardBg(newColors.bgHex, dark, isComingSoonPage());
+ buildCardContent();
+ buildBar();
+ drawOverlay(overlay, newColors.bgHex, dark);
+ for (const gt of staticGroundTiles) gt.setTint(groundTintHex(newColors.groundHex));
+ for (const gt of staticGround2Tiles) gt.setTint(groundTintHex(newColors.groundHex));
+ refreshDots();
+ state = "in";
+ currentX = slideInStart;
+ vel = (-dir) * slideInVel;
+ }
+ } else if (state === "in") {
+ const tension = 300;
+ const friction = 15;
+ const force = -tension * currentX - friction * vel;
+ vel += force * dt;
+ currentX += vel * dt;
 
-          if (Math.abs(currentX) < 1 && Math.abs(vel) < 15) {
-            currentX = 0;
-            this.events.off("preupdate", scrollAnimUpdate);
-            if (_currentAnimUpdate === scrollAnimUpdate) _currentAnimUpdate = null;
-          }
-        }
-        cardContainer.x = currentX;
-      };
-      _currentAnimUpdate = scrollAnimUpdate;
-      this.events.on("preupdate", scrollAnimUpdate);
-    };
-    this._makeBouncyButton(arrowL, 1.1, () => { switchLevel(-1); });
-    this._makeBouncyButton(arrowR, 1.1, () => { switchLevel(1); });
-    const inputBlocker = this.add.zone(cx, cy, sw, sh)
-      .setScrollFactor(0).setDepth(151).setInteractive();
-    inputBlocker.on("pointerdown", onDragStart);
-    this._levelSelectStaticObjs = [overlay, inputBlocker, tableBottom, ...staticGroundTiles, ...staticGround2Tiles, staticFloorLine, cornerBL, cornerBR, backBtn, infoBtn, arrowL, arrowR, cardSlideContainer, cardHit, downloadsoundtrack];
-    this._levelSelectSwitchLevel = switchLevel;
-    this._levelSelectDotObjs = dotObjs;
-    this._levelSelectCardContent = cardContentObjs;
-    this._levelSelectBarObjs = barObjs;
-  }
-  _closeLevelSelect(silent = false) {
-    if (!this._levelSelectOverlay) return;
-    const destroy = () => {
-      const all = [
-        ...(this._levelSelectStaticObjs || []),
-        ...(this._levelSelectDotObjs || []),
-        ...(this._levelSelectCardContent || []),
-        ...(this._levelSelectBarObjs || []),
-      ];
-      for (const o of all) { if (o && o.destroy) { this.tweens.killTweensOf(o); o.destroy(); } }
-      this._levelSelectOverlay = null;
-      this._levelSelectStaticObjs = null;
-      this._levelSelectDotObjs = null;
-      this._levelSelectCardContent = null;
-      this._levelSelectBarObjs = null;
-      this._levelSelectSwitchLevel = null;
-      this._levelSelectIsComingSoonPage = false;
-    };
-    if (silent) { destroy(); return; }
-    const sw = screenWidth;
-    const sh = screenHeight;
-    const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(200).setAlpha(0);
-    fadeOut.fillStyle(0x000000, 1);
-    fadeOut.fillRect(0, 0, sw, sh);
-    this.tweens.add({
-      targets: fadeOut, alpha: 1, duration: 150, ease: "Linear",
-      onComplete: () => {
-        destroy();
-        this.tweens.add({ targets: fadeOut, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fadeOut.destroy() });
-      }
-    });
-  }
+ if (Math.abs(currentX) < 1 && Math.abs(vel) < 15) {
+ currentX = 0;
+ this.events.off("preupdate", scrollAnimUpdate);
+ if (_currentAnimUpdate === scrollAnimUpdate) _currentAnimUpdate = null;
+ }
+ }
+ cardContainer.x = currentX;
+ };
+ _currentAnimUpdate = scrollAnimUpdate;
+ this.events.on("preupdate", scrollAnimUpdate);
+ };
+ this._makeBouncyButton(arrowL, 1.1, () => { switchLevel(-1); });
+ this._makeBouncyButton(arrowR, 1.1, () => { switchLevel(1); });
+ const inputBlocker = this.add.zone(cx, cy, sw, sh)
+ .setScrollFactor(0).setDepth(151).setInteractive();
+ inputBlocker.on("pointerdown", onDragStart);
+ this._levelSelectStaticObjs = [overlay, inputBlocker, tableBottom, ...staticGroundTiles, ...staticGround2Tiles, staticFloorLine, cornerBL, cornerBR, backBtn, infoBtn, arrowL, arrowR, cardSlideContainer, cardHit, downloadsoundtrack, soundtrackHitbox, deathsBtn];
+ this._levelSelectSwitchLevel = switchLevel;
+ this._levelSelectDotObjs = dotObjs;
+ this._levelSelectCardContent = cardContentObjs;
+ this._levelSelectBarObjs = barObjs;
+ }
+ _closeLevelSelect(silent = false) {
+ if (!this._levelSelectOverlay) return;
+ const destroy = () => {
+ const all = [
+ ...(this._levelSelectStaticObjs || []),
+ ...(this._levelSelectDotObjs || []),
+ ...(this._levelSelectCardContent || []),
+ ...(this._levelSelectBarObjs || []),
+ ];
+ for (const o of all) { if (o && o.destroy) { this.tweens.killTweensOf(o); o.destroy(); } }
+ this._levelSelectOverlay = null;
+ this._levelSelectStaticObjs = null;
+ this._levelSelectDotObjs = null;
+ this._levelSelectCardContent = null;
+ this._levelSelectBarObjs = null;
+ this._levelSelectSwitchLevel = null;
+ this._levelSelectIsComingSoonPage = false;
+ };
+ if (silent) { destroy(); return; }
+ this._fadeMenuOut(destroy);
+ }
   _buildHUD() {
     this._attemptsLabel = this.add.bitmapText(0, 0, "bigFont", "Attempt 1", 65).setOrigin(0.5, 0.5).setVisible(false);
     this._level.topContainer.add(this._attemptsLabel);
@@ -4770,8 +4898,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
               this.game.registry.remove("autoStartGame");
               window.isEditor = false;
               this._audio.stopMusic();
-              this._resumeGame();
-              this.scene.restart();
+             this._restartToMenuWithFade();
           }},
           { frame: "GJ_replayBtn_001.png", atlas: "GJ_WebSheet", action: () => {
               this._resumeGame();
@@ -6498,6 +6625,25 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     this._newsPopup.add(titleText);
     this._newsPages = [
       {
+        date: "December 10th, 2026",
+        title: "Teeny tiny changes... - V2.11",
+        notes: [
+          "Hi, Amethyst here! I'd have released this earlier but... school, yknow? Uh- anyways if anything is broken then blame the countless updates that broke all of this.",
+          "Thou update doeseth include:",
+          "Ball rotation has reached peak performance. Look how far my boy has come... <3",
+          "UI updated to be much more game accurate.",
+          "Some particle emitters have been added to objects. Coins, breakable blocks, and speed portals are the main examples.",
+          "Pre-existing particle emitters have been changed. Portal particles, End wall particles, and player trail particles have been changed.",
+          "Game BG is now finally at the correct height. It should no longer look really dark.",
+          "Songs menu was finally added, so the main level songs are actually credited and you can view the official Youtube page of the songs.",
+          "Menu Fade animations fixed so they arent all clunky n stuff, they feel so much nicer...",
+          "Pickup animation for coins tweaked slightly.",
+          " ",
+          "BTW- For all you 2 people wondering... The Notes and Links tab in the help menu have not been added, BUT im working on it-",
+          "pointy pointy pointy, my point is sharp n pointy :D"
+        ]
+      },
+      {
         date: "November 27th, 2026",
         title: "QOL Update! - V2.1",
         notes: [
@@ -6522,7 +6668,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           "- Added the ability to import .gdlvl files",
           "- Added timewarp trigger",
           "- Added H blocks",
-          "- Added Player renaming",
           "- Fixed rotated line hitboxes",
           "- Fixed editor camera up arrow bug",
           "- Fixed the coloring for some blocks",
@@ -7257,6 +7402,147 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._demonFilterPopup = null;
     }
   }
+  _openSongViewMenu(song) {
+    if (this._songViewPopup) return;
+
+    const songLinks = {
+      stereo_madness: {
+        soundtrack: "https://www.youtube.com/watch?v=JhKyKEDxo8Q"
+      },
+      back_on_track: {
+        soundtrack: "https://www.youtube.com/watch?v=N9vDTYZpqXM"
+      },
+      polargeist: {
+        soundtrack: "https://www.youtube.com/watch?v=HkFbziBbvy8"
+      },
+      dry_out: {
+        soundtrack: "https://www.youtube.com/watch?v=FnXabH2q2A0"
+      },
+      base_after_base: {
+        soundtrack: "https://www.youtube.com/watch?v=TZULkgQPHt0"
+      },
+      cant_let_go: {
+        soundtrack: "https://www.youtube.com/watch?v=fLnF-QnR1Zw"
+      },
+      jumper: {
+        soundtrack: "https://www.youtube.com/watch?v=ZXHO4AN_49Q"
+      },
+      time_machine: {
+        soundtrack: "https://www.youtube.com/watch?v=zZ1L9JD6l0g&pp=0gcJCccIAYcqIYzv"
+      },
+      cycles: {
+        soundtrack: "https://www.youtube.com/watch?v=KDdvGZn6Gfs"
+      },
+      xstep: {
+        soundtrack: "https://www.youtube.com/watch?v=PSvYfVGyQfw"
+      },
+      clutterfunk: {
+        soundtrack: "https://www.youtube.com/watch?v=D5uJOpItgNg"
+      },
+      theory_of_everything: {
+        soundtrack: "https://www.youtube.com/watch?v=HkFbziBbvy8"
+      },
+      electroman_adventures: {
+        soundtrack: "https://www.youtube.com/watch?v=Pb6KyewC_Vg"
+      },
+      clubstep: {
+        soundtrack: "https://www.youtube.com/watch?v=HkFbziBbvy8"
+      },
+      electrodynamix: {
+        soundtrack: "https://www.youtube.com/watch?v=HkFbziBbvy8"
+      },
+      hexagon_force: {
+        soundtrack: "https://www.youtube.com/watch?v=afwK743PL2Y"
+      },
+      theory_of_everything_2: {
+        soundtrack: "https://www.youtube.com/watch?v=fn98711CEoI&list=RDfn98711CEoI"
+      },
+      blast_processing: {
+        soundtrack: "https://www.youtube.com/watch?v=Z5RufkDHsdM"
+      },
+      geometrical_dominator: {
+        soundtrack: "https://www.youtube.com/watch?v=MQ7vI7cdYJY"
+      },
+      deadlocked: {
+        soundtrack: "https://www.youtube.com/watch?v=QRGkFkf2r0U"
+      },
+      fingerdash: {
+        soundtrack: "https://www.youtube.com/watch?v=BuPmq7yjDnI"
+      },
+      dash: {
+        soundtrack: "https://www.youtube.com/watch?v=SkYv_cIsbV8"
+      },
+      "Practice: Stay Inside Me": {
+        soundtrack: "https://www.youtube.com/watch?v=5Epc1Beme90&list=RD5Epc1Beme90"
+      },
+    }[song.id];
+    const youtubeLinks = {
+      djvi: "https://www.youtube.com/user/DJVITechno",
+      foreverbound: "https://www.youtube.com/user/ForeverBoundOfficial",
+      waterflame: "https://www.youtube.com/user/waterflame89",
+      "dj-nate": "https://www.youtube.com/c/NateIngalls",
+      "f-777": "https://www.youtube.com/user/JesseValentineMusic",
+      mdk: "https://www.youtube.com/user/MDKOfficialYT",
+      ocularnebula: "https://www.youtube.com/user/OcularNebula",
+      step: "https://www.youtube.com/user/NGStep"
+    }[String(song.artist).trim().toLowerCase()];
+    const soundtrackLink = songLinks?.soundtrack || (youtubeLinks
+      ? `${youtubeLinks}/search?query=${encodeURIComponent(song.title)}`
+      : null);
+
+    const xPos = screenWidth / 2;
+    const centerY = 320;
+    this._songViewPopup = this.add.container(0, 0).setScrollFactor(0).setDepth(301);
+
+    const bg = this.add.rectangle(xPos, centerY, screenWidth, screenHeight, 0, 100 / 255).setInteractive();
+    this._songViewPopup.add(bg);
+
+    const panelContainer = this.add.container(xPos, centerY);
+    this._songViewPopup.add(panelContainer);
+
+    const cornerRadius = this.textures.get("GJ_square01").source[0].width * 0.325;
+    panelContainer.add(this._drawScale9(0, 0, 830, 530, "GJ_square01", cornerRadius, 0xffffff, 1));
+    panelContainer.add(this.add.bitmapText(0, -180, "bigFont", song.title, 56).setOrigin(0.5, 0.5));
+    panelContainer.add(this.add.bitmapText(0, 90, "bigFont", `More By ${song.artist}`, 33).setOrigin(0.5, 0.5));
+    panelContainer.add(this.add.bitmapText(0, -115, "goldFont", song.artist, 36).setOrigin(0.5, 0.5));
+    const downloadLabel = this.add.bitmapText(0, -16, "bigFont", "Download Soundtrack", 36).setOrigin(0.5, 0.5);
+    const downloadButton = this.add.nineslice(0, -15, "GJ_button01", null, downloadLabel.width + 34, 58, 20, 20, 20, 20).setInteractive();
+    panelContainer.add([downloadButton, downloadLabel]);
+    this._makeCompositeBouncyButton(downloadButton, [downloadButton, downloadLabel], 0.8, () => {
+      if (soundtrackLink) window.open(soundtrackLink, "_blank", "noopener,noreferrer");
+    });
+    const youtubeLabel = this.add.bitmapText(0, 155, "bigFont", "YouTube", 38).setOrigin(0.5, 0.5);
+    const youtubeButton = this.add.nineslice(0, 155, "GJ_button01", null, youtubeLabel.width + 40, 65, 20, 20, 20, 20);
+    if (youtubeLinks) {
+      youtubeButton.setInteractive();
+      this._makeCompositeBouncyButton(youtubeButton, [youtubeButton, youtubeLabel], 0.8, () => {
+        window.open(youtubeLinks, "_blank", "noopener,noreferrer");
+      });
+    } else {
+      this._applyLockedGray(youtubeButton);
+      this._applyLockedGray(youtubeLabel);
+    }
+    panelContainer.add([youtubeButton, youtubeLabel]);
+
+    const closeButton = this.add.image(-395, -245, "GJ_WebSheet", "GJ_closeBtn_001.png").setInteractive();
+    this._makeBouncyButton(closeButton, 1, () => this._closeSongViewMenu());
+    panelContainer.add(closeButton);
+
+    panelContainer.setScale(0);
+    this.tweens.add({
+      targets: panelContainer,
+      scale: 1,
+      duration: 660,
+      ease: "Elastic.Out",
+      easeParams: [1, 0.6]
+    });
+  }
+  _closeSongViewMenu() {
+    if (this._songViewPopup) {
+      this._songViewPopup.destroy();
+      this._songViewPopup = null;
+    }
+  }
   _applyLockedGray(obj) {
     if (!obj) return obj;
     try { if (obj.postFX) obj.postFX.addColorMatrix().grayscale(1); } catch (_) {}
@@ -7857,16 +8143,14 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       dx: 200,
       action: () => {
         this._audio.playEffect("quitSound_01");
-        this._audio.stopMusic();
+        this._queueGameplayLevelViewReturn();
         if (this._isMainLevelForCoinDisplay() || window.currentlevel?.[2] === "level_67") {
           window._mainLevelReturnToSelect = true;
         }
-        this.game.registry.set("fadeInFromBlack", true);
-        this.cameras.main.fadeOut(400, 0, 0, 0, (_0x53bf86, _0x15310d) => {
-          if (_0x15310d >= 1) {
-            this.scene.restart();
-          }
-        });
+        this.game.registry.remove("autoStartGame");
+        window.isEditor = false;
+        this._audio.stopMusic();
+        this._restartToMenuWithFade();
       }
     }];
     for (const _0x2d4335 of _0x45fc2b) {
@@ -8057,47 +8341,176 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       ease: "Quad.Out",
       onUpdate: () => {
         this._songslayer.y = _0x59b9ab.p * 650 - 640;
+        songsMaskGraphics.y = this._songslayer.y;
+      },
+      onComplete: () => {
+        songsScrollY = 0;
+        updateSongsScroll();
+        songsOpening = false;
       }
     });
     const _0x595215 = 712;
     const _0x950c8d = 460;
     const _0x2a115c = (screenWidth - _0x595215) / 2;
 
-    const panelBase = this.add.rectangle(_0x2a115c + 356, 310, _0x595215, _0x950c8d, 0xac531e).setDepth(150);
-    this._songslayer.add(panelBase);
+    const songsPanel = this.add.rectangle(_0x2a115c + 356, 310, _0x595215, _0x950c8d, 0xc2723e);
+    this._songslayer.add(songsPanel);
     const _0x43f2e3 = this.textures.getFrame("GJ_WebSheet", "GJ_table_side_001.png");
     const _0x3feccc = _0x43f2e3 ? _0x950c8d / _0x43f2e3.height : 1;
-    this._songslayer.add(this.add.image(_0x2a115c - 40, 80, "GJ_WebSheet", "GJ_table_side_001.png").setOrigin(0, 0).setScale(1, _0x3feccc).setDepth(200));
-    this._songslayer.add(this.add.image(_0x2a115c + _0x595215 + 40, 80, "GJ_WebSheet", "GJ_table_side_001.png").setOrigin(1, 0).setFlipX(true).setScale(1, _0x3feccc).setDepth(200));
     const _0x33b564 = this.add.image(_0x2a115c + 356, 70, "GJ_WebSheet", "GJ_table_top_001.png").setDepth(200);
-    this._songslayer.add(_0x33b564);
-    this._songslayer.add(this.add.image(_0x2a115c + 356, 560, "GJ_WebSheet", "GJ_table_bottom_001.png").setDepth(200));
     const _0x3e9c79 = _0x33b564.y - 35;
 
-    this._songslayer.add(this.add.bitmapText(containerX, 65, "bigFont", "Soundtrack", 55).setOrigin(0.5, 0.5).setDepth(210));
-    this._songslayer.add(this.add.bitmapText(containerX, 300, "bigFont", "Nothing here yet... Sorry :(", 42).setOrigin(0.5, 0.5).setDepth(210));
+    const songsContent = this.add.container(0, 0);
+    this._songslayer.add(songsContent);
+    const songsMaskGraphics = this.make.graphics({ add: false });
+    songsMaskGraphics.fillRect(_0x2a115c + 8, 102, _0x595215 - 16, 426);
+    songsMaskGraphics.setPosition(0, -640);
+    songsContent.setMask(songsMaskGraphics.createGeometryMask());
+    this._songsContent = songsContent;
+    this._songsMaskGraphics = songsMaskGraphics;
+    let songsScrollY = 0;
+    let songsOpening = true;
+    let songsDragStartY = null;
+    let songsDragStartScrollY = 0;
+    const songsViewportTop = 110;
+    const songsViewportBottom = 540;
+    let songsMinScrollY = -220;
+    const clampSongsScroll = (value) => Math.max(songsMinScrollY, Math.min(0, value));
+    const updateSongsScroll = () => {
+      songsContent.y = songsScrollY;
+    };
+    const onSongsWheel = (pointer, gameObjects, deltaX, deltaY) => {
+      if (!this._songslayer || this._songpopupclose || songsOpening) return;
+      songsScrollY = clampSongsScroll(songsScrollY - deltaY * 0.5);
+      updateSongsScroll();
+    };
+    const onSongsPointerDown = (pointer) => {
+      if (!this._songslayer || this._songpopupclose || songsOpening) return;
+      if (pointer.y < songsViewportTop || pointer.y > songsViewportBottom) return;
+      songsDragStartY = pointer.y;
+      songsDragStartScrollY = songsScrollY;
+    };
+    const onSongsPointerMove = (pointer) => {
+      if (songsDragStartY === null || !this._songslayer) return;
+      songsScrollY = clampSongsScroll(songsDragStartScrollY + pointer.y - songsDragStartY);
+      updateSongsScroll();
+    };
+    const onSongsPointerUp = () => {
+      songsDragStartY = null;
+    };
+    this.input.on("wheel", onSongsWheel);
+    this.input.on("pointerdown", onSongsPointerDown);
+    this.input.on("pointermove", onSongsPointerMove);
+    this.input.on("pointerup", onSongsPointerUp);
+    this._songInputHandlers = { onSongsWheel, onSongsPointerDown, onSongsPointerMove, onSongsPointerUp };
 
+    const songsRowPanelTop = 102;
+    const songsRowPanelBottom = 528;
+    const songsRowLeft = _0x2a115c + 7.8;
+    const songsRowRight = _0x2a115c + _0x595215 - 7.8;
+    const songsRowWidth = songsRowRight - songsRowLeft;
+    const hiddenSongLevels = ["level_67"];
+    const songs = (window.allLevels || [])
+      .filter((level) => level && !hiddenSongLevels.includes(level[2]))
+      .map((level) => ({
+        id: level[0],
+        title: level[1] || "Unknown Song",
+        artist: level[3] && level[3][1] ? level[3][1] : "Unknown Artist"
+      }));
+    songs.push({
+      title: "Practice: Stay Inside Me",
+      artist: "OcularNebula"
+    });
+    const songsRowCount = 4;
+    const songsRowHeight = (songsRowPanelBottom - songsRowPanelTop) / songsRowCount;
+    songsMinScrollY = Math.min(-220, songsViewportBottom - (songsRowPanelTop + songs.length * songsRowHeight) - 10);
+    songs.forEach((song, index) => {
+      const rowCenterY = songsRowPanelTop + index * songsRowHeight + songsRowHeight / 2;
+      const songTextX = songsRowLeft + 20;
+      const bgColor = index % 2 === 0 ? 0xc0723f : 0xa1582c;
+      songsContent.add(this.add.rectangle(containerX, rowCenterY, songsRowWidth, songsRowHeight, bgColor).setOrigin(0.5, 0.5));
+      if (index > 0) {
+        songsContent.add(this.add.rectangle(containerX, songsRowPanelTop + index * songsRowHeight, songsRowWidth, 0.5, 0x000000).setOrigin(0.5, 0.5));
+      }
+      const viewX = songsRowRight - 65;
+      const songTitleText = this.add.bitmapText(songTextX, rowCenterY - 18, "bigFont", song.title, 42).setOrigin(0, 0.5);
+      const songTitleMaxWidth = viewX - songTextX - 35;
+      if (songTitleText.width > songTitleMaxWidth) {
+        songTitleText.setScale(songTitleMaxWidth / songTitleText.width);
+      }
+      songsContent.add(songTitleText);
+      songsContent.add(this.add.bitmapText(songTextX, rowCenterY + 22, "goldFont", `By ${song.artist}`, 28).setOrigin(0, 0.5));
+      const viewButton = this.add.nineslice(viewX, rowCenterY, "GJ_button01", null, 115, 60, 24, 24, 24, 24).setInteractive();
+      const viewText = this.add.bitmapText(viewX - 2, rowCenterY - 1, "bigFont", "View", 32).setOrigin(0.5).setScale(1.1);
+      songsContent.add([viewButton, viewText]);
+      this._makeCompositeBouncyButton(viewButton, [viewButton, viewText], 0.75, () => this._openSongViewMenu(song));
+    });
+
+    this._songslayer.add(this.add.image(_0x2a115c - 40, 80, "GJ_WebSheet", "GJ_table_side_001.png").setOrigin(0, 0).setScale(1, _0x3feccc).setDepth(200));
+    this._songslayer.add(this.add.image(_0x2a115c + _0x595215 + 40, 80, "GJ_WebSheet", "GJ_table_side_001.png").setOrigin(1, 0).setFlipX(true).setScale(1, _0x3feccc).setDepth(200));
+    this._songslayer.add(_0x33b564);
+    this._songslayer.add(this.add.image(_0x2a115c + 356, 560, "GJ_WebSheet", "GJ_table_bottom_001.png").setDepth(200));
     this._songslayer.add(this.add.image(containerX - 312, _0x3e9c79, "GJ_WebSheet", "chain_01_001.png").setOrigin(0.5, 1).setDepth(210));
     this._songslayer.add(this.add.image(containerX + 312, _0x3e9c79, "GJ_WebSheet", "chain_01_001.png").setOrigin(0.5, 1).setDepth(210));
+    this._songslayer.add(this.add.bitmapText(containerX, 65, "bigFont", "Soundtrack", 55).setOrigin(0.5, 0.5).setDepth(210));
 
     const closeBtn = this.add.image(containerX - 535, 30, "GJ_GameSheet03", "GJ_arrow_03_001.png").setInteractive().setDepth(210);
     this._songslayer.add(closeBtn);
     this._makeBouncyButton(closeBtn, 1, () => this._hideSongsPopup());
   }
-  _hideSongsPopup() {
-    if (this._songsoverlay) {
-      this._songsoverlay.destroy();
-      this._songsoverlay = null;
-    }
-    if (this._songslayer) {
-      this._songslayer.destroy();
-      this._songslayer = null;
-    }
-    this._songpopupclose = false;
-    if (this._pauseBtn) {
-      this.tweens.add({ targets: this._pauseBtn, alpha: 1, duration: 300 });
-    }
-  }
+
+ _hideSongsPopup() {
+ if (!this._songslayer || this._songpopupclose) return;
+ this._songpopupclose = true;
+ const close = () => {
+ this._songpopupclose = false;
+ const handlers = this._songInputHandlers;
+ if (handlers) {
+ this.input.off("wheel", handlers.onSongsWheel);
+ this.input.off("pointerdown", handlers.onSongsPointerDown);
+ this.input.off("pointermove", handlers.onSongsPointerMove);
+ this.input.off("pointerup", handlers.onSongsPointerUp);
+ this._songInputHandlers = null;
+ }
+ if (this._songsContent) {
+ this._songsContent.clearMask(true);
+ this._songsContent = null;
+ }
+ if (this._songsMaskGraphics) {
+ this._songsMaskGraphics.destroy();
+ this._songsMaskGraphics = null;
+ }
+ if (this._songsoverlay) {
+ this._songsoverlay.destroy();
+ this._songsoverlay = null;
+ }
+ if (this._songslayer) {
+ this._songslayer.destroy();
+ this._songslayer = null;
+ }
+ if (this._pauseBtn) this.tweens.add({ targets: this._pauseBtn, alpha: 1, duration: 300 });
+ };
+ this.tweens.add({
+ targets: this._songsoverlay,
+ alpha: 0,
+ duration: 250,
+ ease: "Linear"
+ });
+ const progress = { p: 1 };
+ this.tweens.add({
+ targets: progress,
+ p: 0,
+ duration: 450,
+ ease: "Quad.In",
+ onUpdate: () => {
+ if (this._songslayer) {
+ this._songslayer.y = progress.p * 650 - 640;
+ if (this._songsMaskGraphics) this._songsMaskGraphics.y = this._songslayer.y;
+ }
+ },
+ onComplete: close
+ });
+ }
         _redirectRate() {
 window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
   _closeStartPosPopup() {
@@ -8845,9 +9258,6 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     this._vaultTransitioning = true;
     const sw = screenWidth;
     const sh = screenHeight;
-    const fade = this.add.graphics().setScrollFactor(0).setDepth(600).setAlpha(0);
-    fade.fillStyle(0x000000, 1);
-    fade.fillRect(0, 0, sw, sh);
 
     const build = () => {
       this._audio.stopMusic();
@@ -9100,36 +9510,23 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         msgLabel, barGfx, placeholderLabel, typedLabel, inputCursor, inputHitZone];
     };
 
-    this.tweens.add({
-      targets: fade, alpha: 1, duration: 150, ease: "Linear",
-      onComplete: () => {
-        build();
-        this._vaultTransitioning = false;
-        this.tweens.add({ targets: fade, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fade.destroy() });
-      }
+    this._fadeThroughBlack(() => {
+      build();
+      this._vaultTransitioning = false;
     });
   }
   _closeVaultMenu() {
     if (!this._vaultOverlayObjects || this._vaultTransitioning) return;
     this._vaultTransitioning = true;
     if (this._vaultInput) { this._vaultInput.remove(); this._vaultInput = null; }
-    const sw = screenWidth;
-    const sh = screenHeight;
-    const fade = this.add.graphics().setScrollFactor(0).setDepth(600).setAlpha(0);
-    fade.fillStyle(0x000000, 1);
-    fade.fillRect(0, 0, sw, sh);
-    this.tweens.add({
-      targets: fade, alpha: 1, duration: 150, ease: "Linear",
-      onComplete: () => {
-        for (const obj of this._vaultOverlayObjects) {
-          if (obj && obj.destroy) obj.destroy();
-        }
-        this._stopVaultMusic();
-        this._audio.startMenuMusic();
-        this._vaultOverlayObjects = null;
-        this._vaultTransitioning = false;
-        this.tweens.add({ targets: fade, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fade.destroy() });
+    this._fadeMenuOut(() => {
+      for (const obj of this._vaultOverlayObjects) {
+        if (obj && obj.destroy) obj.destroy();
       }
+      this._stopVaultMusic();
+      this._audio.startMenuMusic();
+      this._vaultOverlayObjects = null;
+      this._vaultTransitioning = false;
     });
   }
   _stopSecretVaultMusic() {
@@ -9143,9 +9540,6 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     this._secretVaultTransitioning = true;
     const sw = screenWidth;
     const sh = screenHeight;
-    const fade = this.add.graphics().setScrollFactor(0).setDepth(600).setAlpha(0);
-    fade.fillStyle(0x000000, 1);
-    fade.fillRect(0, 0, sw, sh);
 
     const build = () => {
       this._audio.stopMusic();
@@ -9454,40 +9848,27 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         msgLabel, barGfx, placeholderLabel, typedLabel, inputCursor, inputHitZone];
     };
 
-    this.tweens.add({
-      targets: fade, alpha: 1, duration: 150, ease: "Linear",
-      onComplete: () => {
-        build();
-        if (this._secretVaultReturnCover) {
-          this._secretVaultReturnCover.destroy();
-          this._secretVaultReturnCover = null;
-        }
-        this._secretVaultTransitioning = false;
-        this.tweens.add({ targets: fade, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fade.destroy() });
+    this._fadeThroughBlack(() => {
+      build();
+      if (this._secretVaultReturnCover) {
+        this._secretVaultReturnCover.destroy();
+        this._secretVaultReturnCover = null;
       }
+      this._secretVaultTransitioning = false;
     });
   }
   _closeSecretVault() {
     if (!this._secretVaultOverlayObjects || this._secretVaultTransitioning) return;
     this._secretVaultTransitioning = true;
     if (this._secretVaultInput) { this._secretVaultInput.remove(); this._secretVaultInput = null; }
-    const sw = screenWidth;
-    const sh = screenHeight;
-    const fade = this.add.graphics().setScrollFactor(0).setDepth(600).setAlpha(0);
-    fade.fillStyle(0x000000, 1);
-    fade.fillRect(0, 0, sw, sh);
-    this.tweens.add({
-      targets: fade, alpha: 1, duration: 150, ease: "Linear",
-      onComplete: () => {
-        for (const obj of this._secretVaultOverlayObjects) {
-          if (obj && obj.destroy) obj.destroy();
-        }
-        this._stopSecretVaultMusic();
-        this._audio.startMenuMusic();
-        this._secretVaultOverlayObjects = null;
-        this._secretVaultTransitioning = false;
-        this.tweens.add({ targets: fade, alpha: 0, duration: 150, ease: "Linear", onComplete: () => fade.destroy() });
+    this._fadeMenuOut(() => {
+      for (const obj of this._secretVaultOverlayObjects) {
+        if (obj && obj.destroy) obj.destroy();
       }
+      this._stopSecretVaultMusic();
+      this._audio.startMenuMusic();
+      this._secretVaultOverlayObjects = null;
+      this._secretVaultTransitioning = false;
     });
   }
   _showSettingsScreen() {
@@ -9698,7 +10079,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       return;
     }
     this._settingsScreenClosing = true;
-    const _0x272eb1 = () => {
+    const close = () => {
       this._settingsScreenClosing = false;
       if (this._settingsLayerOverlay) {
         this._settingsLayerOverlay.destroy();
@@ -9727,19 +10108,18 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       duration: 250,
       ease: "Linear"
     });
-
-    const _0x59b9ab = {
-      p: 1
-    };
+    const progress = { p: 1 };
     this.tweens.add({
-      targets: _0x59b9ab,
+      targets: progress,
       p: 0,
       duration: 450,
       ease: "Quad.In",
       onUpdate: () => {
-        this._settingsLayerInternal.y = _0x59b9ab.p * 650 - 640;
+        if (this._settingsLayerInternal) {
+          this._settingsLayerInternal.y = progress.p * 650 - 640;
+        }
       },
-      onComplete: _0x272eb1
+      onComplete: close
     });
   }
   _hideHelpPopup() {
@@ -9787,56 +10167,12 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       onComplete: _0x272eb1
     });
   }
-  _hideSongsPopup() {
-    if (!this._songslayer || this._songpopupclose) {
+
+  _showStatsScreen() {
+    if (this._statsLayerOverlay || this._statsScreenClosing) {
       return;
     }
-    this._songpopupclose = true;
-    const _0x272eb1 = () => {
-      this._songpopupclose = false;
-      if (this._songScrollCleanup) {
-        this._songScrollCleanup();
-        this._songScrollCleanup = null;
-      }
-      if (this._songsoverlay) {
-        this._songsoverlay.destroy();
-        this._songsoverlay = null;
-      }
-      if (this._songslayer) {
-        this._songslayer.destroy();
-        this._songslayer = null;
-      }
-
-      if (this._pauseBtn) {
-        this.tweens.add({
-          targets: this._pauseBtn,
-          alpha: 1,
-          duration: 300
-        });
-      }
-    };
-    this.tweens.add({
-      targets: this._songsoverlay,
-      alpha: 0,
-      duration: 250,
-      ease: "Linear"
-    });
-
-    const _0x59b9ab = {
-      p: 1
-    };
-    this.tweens.add({
-      targets: _0x59b9ab,
-      p: 0,
-      duration: 450,
-      ease: "Quad.In",
-      onUpdate: () => {
-        this._songslayer.y = _0x59b9ab.p * 650 - 640;
-      },
-      onComplete: _0x272eb1
-    });
-  }
-  _showStatsScreen() {
+    this._statsScreenClosing = false;
     if (this._pauseBtn) {
       this.tweens.add({
         targets: this._pauseBtn,
@@ -9848,6 +10184,53 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     const _0x1aa656 = 320;
     this._statsLayerOverlay = this.add.rectangle(containerX, _0x1aa656, screenWidth, screenHeight, 0, 0).setScrollFactor(0).setDepth(200).setInteractive();
     this._statsLayerInternal = this.add.container(0, -640).setScrollFactor(0).setDepth(201);
+    const _0x595215 = 712;
+    const _0x950c8d = 460;
+    const _0x2a115c = (screenWidth - _0x595215) / 2;
+    this._statsLayerInternal.add(this.add.rectangle(_0x2a115c + 356, 310, _0x595215, _0x950c8d, 0xc2723e));
+    const statsContent = this.add.container(0, 0);
+    this._statsLayerInternal.add(statsContent);
+    this._statsContent = statsContent;
+    const statsMaskGraphics = this.make.graphics({ add: false });
+    statsMaskGraphics.fillRect(0, 100, screenWidth, 430);
+    statsMaskGraphics.setPosition(0, -640);
+    statsContent.setMask(statsMaskGraphics.createGeometryMask());
+    this._statsMaskGraphics = statsMaskGraphics;
+    let statsScrollY = 0;
+    let statsOpening = true;
+    let statsDragStartY = null;
+    let statsDragStartScrollY = 0;
+    const statsViewportTop = 110;
+    const statsViewportBottom = 540;
+    let statsMinScrollY = -220;
+    const clampStatsScroll = (value) => Math.max(statsMinScrollY, Math.min(0, value));
+    const updateStatsScroll = () => {
+      statsContent.y = statsScrollY;
+    };
+    const onStatsWheel = (pointer, gameObjects, deltaX, deltaY) => {
+      if (!this._statsLayerInternal || this._statsScreenClosing || statsOpening) return;
+      statsScrollY = clampStatsScroll(statsScrollY - deltaY * 0.5);
+      updateStatsScroll();
+    };
+    const onStatsPointerDown = (pointer) => {
+      if (!this._statsLayerInternal || this._statsScreenClosing || statsOpening) return;
+      if (pointer.y < statsViewportTop || pointer.y > statsViewportBottom) return;
+      statsDragStartY = pointer.y;
+      statsDragStartScrollY = statsScrollY;
+    };
+    const onStatsPointerMove = (pointer) => {
+      if (statsDragStartY === null || !this._statsLayerInternal) return;
+      statsScrollY = clampStatsScroll(statsDragStartScrollY + pointer.y - statsDragStartY);
+      updateStatsScroll();
+    };
+    const onStatsPointerUp = () => {
+      statsDragStartY = null;
+    };
+    this.input.on("wheel", onStatsWheel);
+    this.input.on("pointerdown", onStatsPointerDown);
+    this.input.on("pointermove", onStatsPointerMove);
+    this.input.on("pointerup", onStatsPointerUp);
+    this._statsInputHandlers = { onStatsWheel, onStatsPointerDown, onStatsPointerMove, onStatsPointerUp };
     this.tweens.add({
       targets: this._statsLayerOverlay,
       alpha: 100 / 255,
@@ -9863,13 +10246,14 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       ease: "Quad.Out",
       onUpdate: () => {
         this._statsLayerInternal.y = _0x59b9ab.p * 650 - 640;
-        if (this._statsMaskShape) this._statsMaskShape.y = this._statsLayerInternal.y;
+        statsMaskGraphics.y = this._statsLayerInternal.y;
+      },
+      onComplete: () => {
+        statsScrollY = 0;
+        updateStatsScroll();
+        statsOpening = false;
       }
     });
-    const _0x595215 = 712;
-    const _0x950c8d = 460;
-    const _0x2a115c = (screenWidth - _0x595215) / 2;
-    this._statsLayerInternal.add(this.add.rectangle(_0x2a115c + 356, 310, _0x595215, _0x950c8d, 0xac531e));
     const _0x43f2e3 = this.textures.getFrame("GJ_WebSheet", "GJ_table_side_001.png");
     const _0x3feccc = _0x43f2e3 ? _0x950c8d / _0x43f2e3.height : 1;
     this._statsLayerInternal.add(this.add.image(_0x2a115c - 40, 80, "GJ_WebSheet", "GJ_table_side_001.png").setOrigin(0, 0).setScale(1, _0x3feccc));
@@ -9886,100 +10270,43 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     const _rowLeft = _0x2a115c + 7.8;
     const _rowRight = _0x2a115c + _0x595215 - 7.8;
     const _rowWidth = _rowRight - _rowLeft;
-    const rowH = 80;
+    const _rowCount = 5.5;
+    const _rowH = (_rowPanelBottom - _rowPanelTop) / _rowCount;
     const rows = [
-      { label: "Total Jumps:", value: String(this._totalJumps || 0) },
-      { label: "Total Attempts:", value: String(this._attempts || 1) },
-      { label: "Completed Levels:", value: String(window._completedLevels || 0) },
-      { label: "Total Deaths:", value: String(this._totalDeaths || 0) },
-      { label: "Total Secret Coins:", value: String(window._totalsecretcoins || 0) },
-      { label: "Total User Coins:", value: String(window._totalusercoins || 0) },
-      { label: "???:", value: String(window._totalOrbs || "?") }
+      { label: "Total Jumps:",         value: String(this._totalJumps || 0) },
+      { label: "Total Attempts:",       value: String(this._attempts || 1) },
+      { label: "Completed Levels:",     value: String(window._completedLevels || 0) },
+      { label: "Total Deaths:",      value: String(this._totalDeaths || 0) },
+      { label: "Collected Secret Coins:",   value: String(window._totalsecretcoins || 0) },
+      { label: "Collected User Coins:",   value: String(window._totalusercoins || 0) },
+      { label: "???:", value: String(window._totalOrbs || '?') },
+      { label: "???:", value: String(window._totalStars || '?') },
+      { label: "???:", value: String(window._totalDiamonds || '?') },
+      { label: "???:", value: String(window._totalOnlineLvls || '?') },
+      { label: "???:", value: String(window._totalDemonLvls || '?') },
+      { label: "???:", value: String(window._totalDailyLvls || '?') },
+      { label: "???:", value: String(window._totalMatPats || '?') },
+
     ];
-
-    const maskShape = this.add.graphics().setScrollFactor(0).setVisible(false);
-    maskShape.fillStyle(0xffffff);
-    maskShape.fillRect(_rowLeft, _rowPanelTop, _rowWidth, _rowPanelBottom - _rowPanelTop);
-    maskShape.y = this._statsLayerInternal.y;
-    const rowMask = maskShape.createGeometryMask();
-    this._statsMaskShape = maskShape;
-
-    let scrollOffsetY = 0;
-    let activeRowObjs = [];
-    const maxScroll = Math.max(0, rows.length * rowH - (_rowPanelBottom - _rowPanelTop));
-
-    const buildRow = (row, index) => {
-      const rowObjs = [];
-      const rowCenterY = _rowPanelTop + index * rowH + rowH / 2 - scrollOffsetY;
-      if (rowCenterY + rowH / 2 < _rowPanelTop || rowCenterY - rowH / 2 > _rowPanelBottom) {
-        return rowObjs;
-      }
-      const bgColor = index % 2 === 0 ? 0xac531e : 0xcf6d30;
-      rowObjs.push(this.add.rectangle(containerX, rowCenterY, _rowWidth, rowH, bgColor).setOrigin(0.5, 0.5));
+    statsMinScrollY = Math.min(-220, statsViewportBottom - (_rowPanelTop + rows.length * _rowH) - 10);
+    rows.forEach((row, index) => {
+      const rowCenterY = _rowPanelTop + index * _rowH + _rowH / 2;
+      const bgColor = index % 2 === 0 ? 0xc0723f : 0xa1582c;
+      statsContent.add(
+        this.add.rectangle(containerX, rowCenterY, _rowWidth, _rowH, bgColor).setOrigin(0.5, 0.5)
+      );
       if (index > 0) {
-        rowObjs.push(this.add.rectangle(containerX, rowCenterY - rowH / 2, _rowWidth, 0.5, 0x000000).setOrigin(0.5, 0.5));
+        statsContent.add(
+          this.add.rectangle(containerX, _rowPanelTop + index * _rowH, _rowWidth, 0.5, 0x000000).setOrigin(0.5, 0.5)
+        );
       }
-      rowObjs.push(this.add.bitmapText(_rowLeft + 20, rowCenterY, "goldFont", row.label, 34).setOrigin(0, 0.5));
-      rowObjs.push(this.add.bitmapText(_rowRight - 20, rowCenterY, "goldFont", row.value, 34).setOrigin(1, 0.5));
-      rowObjs.forEach(obj => {
-        obj.setMask(rowMask);
-        this._statsLayerInternal.add(obj);
-      });
-      return rowObjs;
-    };
-
-    const rebuildRows = () => {
-      for (const obj of activeRowObjs) if (obj && obj.destroy) obj.destroy();
-      activeRowObjs = [];
-      rows.forEach((row, index) => {
-        activeRowObjs.push(...buildRow(row, index));
-      });
-    };
-    rebuildRows();
-
-    const inPanel = (pointer) => {
-      if (!this._statsLayerInternal) return false;
-      const offsetY = this._statsLayerInternal.y;
-      return pointer.x >= _rowLeft && pointer.x <= _rowRight && pointer.y >= _rowPanelTop + offsetY && pointer.y <= _rowPanelBottom + offsetY;
-    };
-    const setScroll = (offset) => {
-      const next = Phaser.Math.Clamp(offset, 0, maxScroll);
-      if (next === scrollOffsetY) return;
-      scrollOffsetY = next;
-      rebuildRows();
-    };
-
-    const onWheel = (pointer, gameObjects, deltaX, deltaY) => {
-      if (!inPanel(pointer)) return;
-      setScroll(scrollOffsetY + deltaY * 0.5);
-    };
-
-    let isDragging = false, dragStartY = 0, dragStartOffset = 0;
-    const onDragStart = (pointer) => {
-      if (!inPanel(pointer)) return;
-      isDragging = true;
-      dragStartY = pointer.y;
-      dragStartOffset = scrollOffsetY;
-    };
-    const onDragMove = (pointer) => {
-      if (!isDragging || !pointer.isDown) return;
-      setScroll(dragStartOffset + (dragStartY - pointer.y) * 0.5);
-    };
-    const onDragEnd = () => { isDragging = false; };
-
-    this.input.on("wheel", onWheel);
-    this.input.on("pointerdown", onDragStart);
-    this.input.on("pointermove", onDragMove);
-    this.input.on("pointerup", onDragEnd);
-
-    this._statsCleanup = () => {
-      this.input.off("wheel", onWheel);
-      this.input.off("pointerdown", onDragStart);
-      this.input.off("pointermove", onDragMove);
-      this.input.off("pointerup", onDragEnd);
-      maskShape.destroy();
-      this._statsMaskShape = null;
-    };
+      statsContent.add(
+        this.add.bitmapText(_rowLeft + 20, rowCenterY, "goldFont", row.label, 34).setOrigin(0, 0.5)
+      );
+      statsContent.add(
+        this.add.bitmapText(_rowRight - 20, rowCenterY, "goldFont", row.value, 34).setOrigin(1, 0.5)
+      );
+    });
     const _0x45fc2b = [{
       frame: "GJ_arrow_03_001.png",
       dx: -535,
@@ -9992,22 +10319,32 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     }
   }
   _hideStatsScreen() {
-    if (!this._statsLayerInternal) {
+    if (!this._statsLayerInternal || this._statsScreenClosing) {
       return;
     }
+    this._statsScreenClosing = true;
     const _0x272eb1 = () => {
       if (this._statsLayerOverlay) {
         this._statsLayerOverlay.destroy();
         this._statsLayerOverlay = null;
       }
       if (this._statsLayerInternal) {
+        if (this._statsContent) this._statsContent.clearMask(true);
+        if (this._statsMaskGraphics) this._statsMaskGraphics.destroy();
+        this._statsContent = null;
+        this._statsMaskGraphics = null;
         this._statsLayerInternal.destroy();
         this._statsLayerInternal = null;
       }
-      if (this._statsCleanup) {
-        this._statsCleanup();
-        this._statsCleanup = null;
+      const handlers = this._statsInputHandlers;
+      if (handlers) {
+        this.input.off("wheel", handlers.onStatsWheel);
+        this.input.off("pointerdown", handlers.onStatsPointerDown);
+        this.input.off("pointermove", handlers.onStatsPointerMove);
+        this.input.off("pointerup", handlers.onStatsPointerUp);
+        this._statsInputHandlers = null;
       }
+      this._statsScreenClosing = false;
       if (this._pauseBtn) {
         this.tweens.add({
           targets: this._pauseBtn,
@@ -10032,7 +10369,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       ease: "Quad.In",
       onUpdate: () => {
         this._statsLayerInternal.y = _0x59b9ab.p * 650 - 640;
-        if (this._statsMaskShape) this._statsMaskShape.y = this._statsLayerInternal.y;
+        if (this._statsMaskGraphics) this._statsMaskGraphics.y = this._statsLayerInternal.y;
       },
       onComplete: _0x272eb1
     });
@@ -10229,15 +10566,11 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       });
     });
   }
-  _openListScene(title, rowHeight, onBack) {
+  _openListScene(title, rowHeight, onBack, onCovered = null) {
     const sw = screenWidth;
     const sh = screenHeight;
     const objects = [];
-    const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(300);
-    fadeIn.fillStyle(0x000000, 1);
-    fadeIn.fillRect(0, 0, sw, sh);
-    this.tweens.add({ targets: fadeIn, alpha: 0, duration: 280, ease: "Linear",
-      onComplete: () => fadeIn.destroy() });
+    this._fadeThroughBlack(onCovered);
 
     const bgGfx = this.add.graphics().setScrollFactor(0).setDepth(200);
     const steps = 80;
@@ -10329,17 +10662,10 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       .setScrollFactor(0).setDepth(204).setOrigin(0.5).setInteractive();
     objects.push(backBtn);
     const closeOverlay = (returnToParent = true, onComplete = null) => {
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(400).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeOut, alpha: 1, duration: 160, ease: "Linear",
-        onComplete: () => {
-          for (const o of objects) if (o && o.destroy) o.destroy();
-          if (returnToParent && onBack) onBack();
-          if (onComplete) onComplete();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 160, ease: "Linear",
-            onComplete: () => fadeOut.destroy() });
-        }
+      this._fadeMenuOut(() => {
+        for (const o of objects) if (o && o.destroy) o.destroy();
+        if (returnToParent && onBack) onBack();
+        if (onComplete) onComplete();
       });
     };
     this._makeBouncyButton(backBtn, 1, () => closeOverlay());
@@ -10380,7 +10706,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     }
     return _lengthValues[lengthIdx] || "Tiny";
   }
-  _openOnlineLevelsScene(params = {}) {
+  _openOnlineLevelsScene(params = {}, onCovered = null) {
     if (this._onlineLevelsOverlay) return;
 
     const sw = screenWidth;
@@ -10396,7 +10722,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
         } else {
           this._openSearchMenu();
         }
-      }
+      },
+      onCovered
     );
     const { objects, listLeft, listTop, panelW, panelH,
             panelCX, panelCY, addRow, clearRows,
@@ -10946,20 +11273,17 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
 
     _setPage(0);
   }
-  _openSavedLevelsScene() {
+  _openSavedLevelsScene(onCovered = null) {
+    if (this._savedLevelsOverlay) return;
     const sw = screenWidth;
     const sh = screenHeight;
 
     const objects = [];
     const rowHeight = 180;
-
-    const fadeIn = this.add.graphics().setScrollFactor(0).setDepth(300);
-    fadeIn.fillStyle(0x000000, 1);
-    fadeIn.fillRect(0, 0, sw, sh);
-    this.tweens.add({ targets: fadeIn, alpha: 0, duration: 280, ease: "Linear",
-      onComplete: () => fadeIn.destroy() });
+    this._fadeThroughBlack(onCovered);
 
     const bgGfx = this.add.graphics().setScrollFactor(0).setDepth(200);
+    this._savedLevelsOverlay = bgGfx;
     const steps = 80;
     for (let i = 0; i < steps; i++) {
       const t = i / (steps - 1);
@@ -11049,20 +11373,19 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     const backBtn = this.add.image(45, 45, "GJ_GameSheet03", "GJ_arrow_01_001.png")
       .setScrollFactor(0).setDepth(204).setOrigin(0.5).setInteractive();
     objects.push(backBtn);
+    let isClosing = false;
     const closeOverlay = (returnToCreator = true, onComplete = null) => {
-      const fadeOut = this.add.graphics().setScrollFactor(0).setDepth(400).setAlpha(0);
-      fadeOut.fillStyle(0x000000, 1);
-      fadeOut.fillRect(0, 0, sw, sh);
-      this.tweens.add({ targets: fadeOut, alpha: 1, duration: 160, ease: "Linear",
-        onComplete: () => {
-          for (const o of objects) if (o && o.destroy) o.destroy();
-          if (returnToCreator) this._openCreatorMenu();
-          if (onComplete) onComplete();
-          this.tweens.add({ targets: fadeOut, alpha: 0, duration: 160, ease: "Linear",
-            onComplete: () => fadeOut.destroy() });
-        }
+      if (isClosing) return;
+      isClosing = true;
+      this._fadeMenuOut(() => {
+        for (const o of objects) if (o && o.destroy) o.destroy();
+        this._savedLevelsOverlay = null;
+        this._closeSavedLevelsOverlay = null;
+        if (returnToCreator) this._openCreatorMenu();
+        if (onComplete) onComplete();
       });
     };
+    this._closeSavedLevelsOverlay = closeOverlay;
     this._makeBouncyButton(backBtn, 1, () => closeOverlay());
     const prevBtn = this.add.image(40, sh / 2, "GJ_GameSheet03", "GJ_arrow_03_001.png")
       .setScrollFactor(0).setDepth(204).setOrigin(0.5).setInteractive().setVisible(false);
@@ -11477,6 +11800,11 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       objects.push({ destroy: () => this.input.off("pointerup", onDragEnd) });
     }
   }
+  _closeSavedLevelsScene() {
+    if (this._savedLevelsOverlay && this._closeSavedLevelsOverlay) {
+      this._closeSavedLevelsOverlay();
+    }
+  }
   _closeOnlineLevelsScene() {
     if (this._onlineLevelsOverlay) {
       if (this._closeOnlineLevelsOverlay) {
@@ -11485,7 +11813,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       this._onlineLevelsOverlay = null;
     }
   }
-  _openSearchResultScene(levelData) {
+  _openSearchResultScene(levelData, onCovered = null) {
     if (this._searchResultOverlay) return;
 
     const sw = screenWidth;
@@ -11493,7 +11821,8 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
     const shell = this._openListScene(
       "Online Levels",
       180,
-      () => { this._searchResultOverlay = null; this._openSearchMenu(); }
+      () => { this._searchResultOverlay = null; this._openSearchMenu(); },
+      onCovered
     );
     const { objects, listLeft, listTop, panelW, panelH, addRow, closeOverlay } = shell;
 
