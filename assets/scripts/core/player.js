@@ -6004,7 +6004,7 @@ if (this.p.isFlying || this.p.isUfo) {
               gameObj._coinParticleEmitter._coinParticleStopped = true;
               gameObj._coinParticleEmitter.stop();
             }
-            this._gameLayer?._spawnParticleburst?.(
+            this._gameLayer?._spawnParticleBurst?.(
               gameObj.x,
               b(gameObj.y) + 5,
               gameObj.secretCoinId !== undefined ? 0xffff00 : 0xd0d0d0,
@@ -6027,6 +6027,7 @@ if (this.p.isFlying || this.p.isUfo) {
               const _coinSpr = this._gameLayer._coinSprites.find(s => s && s.active && Math.abs(s._coinWorldX - gameObj.x) < 2 && Math.abs(s._coinWorldY - gameObj.y) < 2);
               if (_coinSpr && _coinSpr.scene) {
                 const _startY = _coinSpr.y;
+                _coinSpr._coinPickupAnimating = true;
                 _coinSpr._animInterval = Math.max(20, (_coinSpr._coinBaseAnimInterval || 100) / 2);
                 _coinSpr.scene.tweens.add({
                   targets: _coinSpr,
