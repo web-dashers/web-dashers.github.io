@@ -985,7 +985,7 @@ window.LevelObject = class LevelObject {
   _breakblock(linkedObjectId) {
     if (!Number.isInteger(linkedObjectId)) return false;
 
-    const brokenCollider = (this.objects || []).find(collider => collider?._eeObjectId === linkedObjectId);
+        const brokenCollider = (this.objects || []).find(collider => collider?._eeObjectId === linkedObjectId);
     const spriteList = this.objectSprites?.[linkedObjectId];
     if (brokenCollider && !window.enableLDM && !window.isEditor && !this._scene?._editorPlaytestActive) {
       const sourceSprite = spriteList?.find(sprite => sprite && !sprite._eeIsGlowSprite);
@@ -7484,6 +7484,7 @@ window.LevelObject = class LevelObject {
       const _0x8f9d56 = _0x20a3bb >= _0x29a51b + _0xa24372 && _0x20a3bb + _0x221c93 <= _0x548004 - _0xa24372;
       for (let _0x54aba7 = 0; _0x54aba7 < _0x2cff29.length; _0x54aba7++) {
         const effectSprite = _0x2cff29[_0x54aba7];
+        if (effectSprite._coinPickupAnimating) continue;
         if (!effectSprite._eeActive && effectSprite._eeWorldX >= calmMin && effectSprite._eeWorldX <= calmMax) continue;
         if (_0x8f9d56) {
           if (effectSprite._eeActive) {
@@ -7742,6 +7743,7 @@ window.LevelObject = class LevelObject {
     for (let _cs of this._coinSprites) {
       if (_cs) {
         this._scene?.tweens?.killTweensOf(_cs);
+        _cs._coinPickupAnimating = false;
         const emitter = _cs._coinParticleEmitter;
         if (emitter) {
           const isCompletedCoin = _cs._secretCoinCompleted || _cs._userCoinCompleted;
