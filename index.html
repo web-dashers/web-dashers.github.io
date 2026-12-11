@@ -35,8 +35,10 @@
     <!-- workerssdsss nwo-->
     <script>
         (function () {
+            var NETLIFY_RELAY = "https://sunny-tulumba-d315c6.netlify.app";
             var GD_PROXY_HOSTS = [
                 "https://ishy-gd-proxy.ishanarunraj.workers.dev",
+                NETLIFY_RELAY,
                 "https://gd-proxy.webdashers.workers.dev",
                 "https://gd-proxy-v2.theblehlollipop.workers.dev/",
                 "https://webdashers.tungfallback.workers.dev/"
@@ -44,6 +46,7 @@
             window._gdProxyUrl = GD_PROXY_HOSTS[0];
             window._gdProxyHosts = GD_PROXY_HOSTS;
             var activeIndex = 0;
+            var fallbackSince = 0;
             var nativeFetch = window.fetch.bind(window);
             function matchingHost(url) {
                 for (var i = 0; i < GD_PROXY_HOSTS.length; i++) {
@@ -57,10 +60,47 @@
                 var cleanNew = newHost.replace(/\/$/, "");
                 var path = url.slice(cleanOld.length);
                 if (path.indexOf('/') !== 0) path = '/' + path;
+                if (newHost === NETLIFY_RELAY) {
+                    var page = path.replace(/^\/+/, "").split("?")[0];
+                    if (!/^[A-Za-z0-9]+\.php$/.test(page)) return cleanNew + "/blocked";
+                    return cleanNew + "/edge-relay?page=" + page;
+                }
                 return cleanNew + path;
             }
             function isBlockPage(text) {
                 return /^\s*</.test(text) || /^error code/i.test(text);
+            }
+            var SONG_INFO_KEY = "gdSongInfoCache";
+            var songInfoCache = {};
+            try { songInfoCache = JSON.parse(localStorage.getItem(SONG_INFO_KEY) || "{}") || {}; } catch (e) {}
+            var songInfoMissing = {};
+            var songInfoPending = {};
+            function songInfoResponse(text, status) {
+                return new Response(text, { status: status, headers: { "Content-Type": "text/plain" } });
+            }
+            function cachedSongInfo(id, load) {
+                if (songInfoCache[id]) return Promise.resolve(songInfoResponse(songInfoCache[id], 200));
+                if (songInfoMissing[id]) return Promise.resolve(songInfoResponse(songInfoMissing[id], 200));
+                if (!songInfoPending[id]) {
+                    songInfoPending[id] = load().then(function (res) {
+                        return res.text().then(function (text) {
+                            delete songInfoPending[id];
+                            if (res.ok && /^1~\|~/.test(text)) {
+                                songInfoCache[id] = text;
+                                var ids = Object.keys(songInfoCache);
+                                if (ids.length > 500) delete songInfoCache[ids[0]];
+                                try { localStorage.setItem(SONG_INFO_KEY, JSON.stringify(songInfoCache)); } catch (e) {}
+                            } else if (res.ok && /^-[12]$/.test(text.trim())) {
+                                songInfoMissing[id] = text;
+                            }
+                            return { text: text, status: res.status };
+                        });
+                    }, function (err) {
+                        delete songInfoPending[id];
+                        throw err;
+                    });
+                }
+                return songInfoPending[id].then(function (r) { return songInfoResponse(r.text, r.status); });
             }
             window.fetch = function (input, init) {
                 var isRequestObj = (typeof Request !== "undefined") && (input instanceof Request);
@@ -85,6 +125,7 @@
                         return tryHost((hostIndex + 1) % GD_PROXY_HOSTS.length);
                     }
                     function accept(res) {
+                        if (hostIndex !== activeIndex) fallbackSince = Date.now();
                         activeIndex = hostIndex;
                         window._gdProxyUrl = host;
                         return res;
@@ -93,7 +134,13 @@
                     return nativeFetch(attemptInput, init).then(function (res) {
                         if (!res.ok && canRetry) return next();
                         if (!res.ok || isAudio) return accept(res);
-                        return res.clone().text().then(function (text) {
+                        var peek = res.clone().body;
+                        var peekReader = peek && peek.getReader();
+                        var firstChunk = peekReader ? peekReader.read().then(function (r) {
+                            peekReader.cancel().catch(function () {});
+                            return r.value ? new TextDecoder().decode(r.value.slice(0, 64)) : "";
+                        }) : Promise.resolve("");
+                        return firstChunk.then(function (text) {
                             if (!isBlockPage(text)) return accept(res);
                             if (canRetry) return next();
                             return new Response("-1", { status: 502 });
@@ -108,11 +155,16 @@
                         throw lastError;
                     });
                 }
+                if (activeIndex !== 0 && Date.now() - fallbackSince > 300000) activeIndex = 0;
+                var songBody = !isRequestObj && init && typeof init.body === "string" && url.indexOf("getGJSongInfo.php") !== -1 ? init.body : null;
+                var songMatch = songBody && /(?:^|&)songID=(\d+)/.exec(songBody);
+                if (songMatch) return cachedSongInfo(songMatch[1], function () { return tryHost(activeIndex); });
                 return tryHost(activeIndex);
             };
         })();
     </script>
     <script defer src="assets/scripts/utils/config.js?v=9"></script>
+    <script defer src="assets/scripts/utils/level-db.js?v=1"></script>
     <script defer src="assets/scripts/core/animations.js?v=2"></script>
     <script defer src="assets/scripts/core/triggers.js?v=3"></script>
     <script defer src="assets/scripts/core/level.js?v=66"></script>
@@ -120,7 +172,7 @@
     <script defer src="assets/scripts/core/audio.js?v=2"></script>
     <script defer src="assets/scripts/core/loading-screen.js?v=8"></script>
     <script defer src="assets/scripts/core/level-editor.js?v=7"></script>
-    <script defer src="assets/scripts/core/ui-scene.js?v=3"></script>
+    <script defer src="assets/scripts/core/ui-scene.js?v=4"></script>
     <script defer src="assets/scripts/core/game-scene.js?latest50"></script>
     <script defer src="assets/scripts/core/main.js?v=5"></script>
     <script>
