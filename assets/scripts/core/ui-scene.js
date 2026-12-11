@@ -7723,30 +7723,6 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       this._menuGlitter.x = _0x1e5db8;
       this._menuGlitter.y = 320;
     }
-    const snowTextureKey = "__menuSnowParticle";
-      if (!this.textures.exists(snowTextureKey)) {
-    const g = this.make.graphics({ x: 0, y: 0, add: false });
-      g.fillStyle(0xffffff, 0.18);
-      g.fillCircle(16, 16, 15);
-      g.fillStyle(0xffffff, 0.45);
-      g.fillCircle(16, 16, 10);
-      g.fillStyle(0xffffff, 0.95);
-      g.fillCircle(16, 16, 5);
-      g.generateTexture(snowTextureKey, 32, 32);
-      g.destroy();
-    }
-    this._menuSnow = this.add.particles(0, 0, snowTextureKey, {
-      x: { min: 0, max: this.scale.width },
-      y: -16,
-      lifespan: { min: 7000, max: 13000 },
-      speedY: { min: 35, max: 110 },
-      speedX: { min: -25, max: 25 },
-      scale: { start: 0.55, end: 0.15 },
-      alpha: { start: 0.85, end: 0.1 },
-      frequency: 65,
-      quantity: 2,
-      blendMode: Phaser.BlendModes.ADD
-    }).setScrollFactor(0).setDepth(20);
     if (this._playBtn) {
       this._playBtn.x = _0x1e5db8;
       this.tweens.killTweensOf(this._playBtn, "y");
