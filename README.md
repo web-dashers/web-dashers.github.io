@@ -8,7 +8,7 @@
   src="./wd_branding/wordmark/wordmark_1080.png" 
   />
   <p>
-  <strong>A modded Geometry Dash demo with extra features added!</strong>
+  <strong>A browser game that feels exactly like Geometry Dash!</strong>
   </p>
   <a 
   href="https://web-dashers.github.io/" 
