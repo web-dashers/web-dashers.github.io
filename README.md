@@ -11,7 +11,7 @@
   <strong>A browser game that feels exactly like Geometry Dash!</strong>
   </p>
   <a 
-  href="https://web-dashers.github.io/" 
+  href="https://4arav-1231.github.io/ARstudiosGD/" 
   target="_blank">
     <img 
     width="279" 
