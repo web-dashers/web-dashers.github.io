@@ -61,7 +61,7 @@
 ### Come try out the WIP Web Dashers demo at:
 **[https://4arav-1231.github.io/ARstudiosGD/](https://4arav-1231.github.io/ARstudiosGD/)**
 
-<sub> Last updated: 12/3/2026
+<sub> Last updated: 12/12/2026
 
 ---
 > - <sub>Special thanks to all of the people that help the project by contributing, and Please support us by starring the repo, as it helps us out a ton!!<sub>
