@@ -1,6 +1,6 @@
 
 > [!NOTE]
-> This project is still in development, and is not yet complete. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you for your support!
+> This project has been forked from Web Dashers. We are adding extra features, and making it feel more like real Geometry Dash. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you so much for your support!
 
 <div align="center">
   <img  
