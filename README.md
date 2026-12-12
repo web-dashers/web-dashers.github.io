@@ -8,7 +8,7 @@
   src="./wd_branding/wordmark/wordmark_1080.png" 
   />
   <p>
-  <strong>A browser game that feels exactly like Geometry Dash!</strong>
+  <strong>A browser game that feels exactly like Geometry Dash!!</strong>
   </p>
   <a 
   href="https://4arav-1231.github.io/ARstudiosGD/" 
