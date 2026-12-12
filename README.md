@@ -50,6 +50,8 @@
 - **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
 - **All 2.1 Objects and Triggers Working** - In the current state of Web Dashers, you might notice some objects seem to be bugged, such as coloring being incorrect or objects layered in the wrong order. We are getting close with almost all 2.1 objects and levels working properly.
 - **ALL 2.2 Objects and Triggers Working** - We have the textures imported but they are either too small or too large. This isn't a priority but more of a placeholder as of now. Expect over time to see these features slowly be implemented though
+- **ALL 2.2 Levels Working** - We have the base code for it but like we said, textures are too big or small, so we are working on fixing that.
+
 
 ## What we hope to see added in the future:
 - **GDPS** - In the future we may move to a GDPS system to become more of our own community but we will also keep Official GD Servers as an option.
