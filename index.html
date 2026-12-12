@@ -47,6 +47,11 @@
             window._gdProxyHosts = GD_PROXY_HOSTS;
             var activeIndex = 0;
             var fallbackSince = 0;
+            window._resetGdProxy = function () {
+                activeIndex = 0;
+                fallbackSince = 0;
+                window._gdProxyUrl = GD_PROXY_HOSTS[0];
+            };
             var nativeFetch = window.fetch.bind(window);
             function matchingHost(url) {
                 for (var i = 0; i < GD_PROXY_HOSTS.length; i++) {
@@ -163,7 +168,7 @@
             };
         })();
     </script>
-    <script defer src="assets/scripts/utils/config.js?v=9"></script>
+    <script defer src="assets/scripts/utils/config.js?v=10"></script>
     <script defer src="assets/scripts/utils/level-db.js?v=1"></script>
     <script defer src="assets/scripts/core/animations.js?v=2"></script>
     <script defer src="assets/scripts/core/triggers.js?v=3"></script>
@@ -172,7 +177,7 @@
     <script defer src="assets/scripts/core/audio.js?v=2"></script>
     <script defer src="assets/scripts/core/loading-screen.js?v=8"></script>
     <script defer src="assets/scripts/core/level-editor.js?v=7"></script>
-    <script defer src="assets/scripts/core/ui-scene.js?v=4"></script>
+    <script defer src="assets/scripts/core/ui-scene.js?v=5"></script>
     <script defer src="assets/scripts/core/game-scene.js?latest50"></script>
     <script defer src="assets/scripts/core/main.js?v=5"></script>
     <script>

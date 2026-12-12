@@ -51,8 +51,26 @@ window.loadIconEffectTextures = (scene, kind, id) => {
   }
 };
 
+// Keep a community proxy available only as a fallback when the official API cannot be reached.
+const GD_API_FALLBACK_URL = "https://ishy-gd-proxy.ishanarunraj.workers.dev";
+window._gdProxyUrl = GD_API_FALLBACK_URL;
+
+const storedApiProxyMode = localStorage.getItem("gd_api_proxy_mode");
 const storedUseDirectInternet = localStorage.getItem("gd_useDirectInternet");
-window.useDirectInternet = storedUseDirectInternet === null ? true : storedUseDirectInternet === "true";
+window.gdApiProxyMode = storedApiProxyMode === "webdashers" ||
+  (storedApiProxyMode === null && storedUseDirectInternet === "false")
+  ? "webdashers"
+  : "direct";
+window.useDirectInternet = window.gdApiProxyMode !== "webdashers";
+
+window.setGdApiProxyMode = function (mode) {
+  window.gdApiProxyMode = mode === "webdashers" ? "webdashers" : "direct";
+  window.useDirectInternet = window.gdApiProxyMode !== "webdashers";
+  localStorage.setItem("gd_api_proxy_mode", window.gdApiProxyMode);
+  localStorage.setItem("gd_useDirectInternet", String(window.useDirectInternet));
+  window._gdProxyUrl = GD_API_FALLBACK_URL;
+  if (typeof window._resetGdProxy === "function") window._resetGdProxy();
+};
 window.getGdApiBase = function () {
   if (window.useDirectInternet) return "https://www.boomlings.com/database";
   return (window._gdProxyUrl || "").replace(/\/$/, "");
@@ -82,12 +100,12 @@ window.fetchGdApi = async function (path, options = {}) {
   throw lastError || new Error("No GD API endpoint available");
 };
 window.getGdAudioUrl = function (songUrl) {
-  if (window.useDirectInternet) return songUrl;
-  const proxyBase = (window._gdProxyUrl || "").replace(/\/$/, "");
-  return proxyBase ? `${proxyBase}/audio-proxy?url=${encodeURIComponent(songUrl)}` : songUrl;
+  // Audio files are hosted separately from the Boomlings API.
+  // Keep their original CDN URL instead of routing them through the PHP API proxy.
+  return songUrl;
 };
 window.fetchGdAudio = async function (songUrl, options = {}) {
-  const directUrl = window.useDirectInternet ? songUrl : null;
+  const directUrl = songUrl; // Audio CDN requests are independent of the selected GD API proxy.
   const proxyBase = (window._gdProxyUrl || "").replace(/\/$/, "");
   const proxyUrl = proxyBase ? `${proxyBase}/audio-proxy?url=${encodeURIComponent(songUrl)}` : null;
   const urls = [];

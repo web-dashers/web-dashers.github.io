@@ -5040,7 +5040,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         panelWidth: 800,
         panelHeight: 550,
         centerY: 320,
-        tabWidths: [150, 120, 185],
+        tabWidths: [150, 120, 185, 145],
         tabHeight: 56,
         tabFontSize: 25,
         popupBtns: [
@@ -5086,7 +5086,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           this._settingsPopup = null;
       });
 
-      const pages = ["Gameplay", "Visual", "Performance"];
+      const pages = ["Gameplay", "Visual", "Performance", "Network"];
       let currentPage = 0;
       const tabY = -(panelHeight / 2) + 45;
       const tabW = SETTINGS_LAYOUT.tabWidths;
@@ -5622,6 +5622,40 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           );
       };
 
+      const buildNetworkPage = (container) => {
+          const heading = this.add.bitmapText(0, -145, "bigFont", "Geometry Dash API", 34).setOrigin(0.5);
+          const description = this.add.bitmapText(0, -95, "goldFont", "Choose how Web Dashers connects to online services.", 22).setOrigin(0.5);
+          if (description.width > 680) description.setScale(680 / description.width);
+          container.add([heading, description]);
+
+          createToggle(
+            container,
+            0,
+            -20,
+            "Prefer official Geometry Dash API",
+            () => window.useDirectInternet !== false,
+            (enabled) => window.setGdApiProxyMode(enabled ? "direct" : "webdashers"),
+            null,
+            23,
+            false,
+            null
+          );
+
+          const endpoint = this.add.bitmapText(0, 55, "goldFont", "www.boomlings.com/database", 24).setOrigin(0.5);
+          if (endpoint.width > 680) endpoint.setScale(680 / endpoint.width);
+          container.add(endpoint);
+
+          const fallbackNote = this.add.bitmapText(
+            0,
+            105,
+            "goldFont",
+            "Community proxies remain available if direct access fails.",
+            19
+          ).setOrigin(0.5).setAlpha(0.8);
+          if (fallbackNote.width > 680) fallbackNote.setScale(680 / fallbackNote.width);
+          container.add(fallbackNote);
+      };
+
       const buildPage = (idx) => {
           pageContainer.destroy();
           pageContainer = this.add.container(0, 0);
@@ -5630,6 +5664,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           if (idx === 0) buildGameplayPage(pageContainer);
           else if (idx === 1) buildVisualPage(pageContainer);
           else if (idx === 2) buildPerformancePage(pageContainer);
+          else if (idx === 3) buildNetworkPage(pageContainer);
           const popupBtns = SETTINGS_LAYOUT.popupBtns.map((def, i) => ({
             ...def,
             open: i === 0 ? () => this._buildStartPosPopup() : () => this._buildKeybindsPopup()
