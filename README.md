@@ -37,6 +37,7 @@
 
 ## Features currently implemented:
 - **Main Menu** - A mostly fully working main menu with all 2.1 levels.
+-  **Swing** - Added Swing game-mode with near-perfect physics but not 2.2 levels.
 - **Online Levels** - You can play online levels, and create your own (when servers are working).
 - **Icon Kit** - A working Icon Kit with different colors, glow, and custom icons to import and chose from!
 - **All Gamemodes** - Currently, every Gamemode has been implemented (including Freemode).
