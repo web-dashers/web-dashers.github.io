@@ -250,7 +250,6 @@ class BootScene extends Phaser.Scene {
     this.load.image("sliderBar", "assets/ui-graphics/sprites/sliderBar.png");
     this.load.image("sliderBar2", "assets/ui-graphics/sprites/sliderBar2.png");
     this.load.image("GJ_MenuBeta", "assets/ui-graphics/sprites/GJ_MenuBeta.png");
-    this.load.image("Phaserlogo", "assets/ui-graphics/sprites/Phaserlogo.png");
     this.load.image("gravityLine_001", "assets/ui-graphics/sprites/gravityLine_001.png");
     this.load.atlas("GJ_WebSheet", "assets/ui-graphics/sheets/GJ_WebSheet.png", "assets/ui-graphics/sheets/GJ_WebSheet.json");
     this.load.atlas("GJ_LaunchSheet", "assets/ui-graphics/sheets/GJ_LaunchSheet.png", "assets/ui-graphics/sheets/GJ_LaunchSheet.json");
@@ -274,10 +273,10 @@ class BootScene extends Phaser.Scene {
       this.add.bitmapText(cx, cy + 187, "goldFont", msg, 30).setOrigin(0.5);
       const robtopLogo = this.add.image(cx, cy - 120, "GJ_LaunchSheet", "RobTopLogoBig_001.png").setOrigin(0.5).setScale(0.8);
       const gjLogo = this.add.image(cx, cy, "GJ_WebSheet", "GJ_logo_001.png").setOrigin(0.5).setScale(1.1);
-      const Logo = this.add.image(W - 123, 610, "Phaserlogo").setScale(0.115).setInteractive();
+      const demoText = this.add.bitmapText(W - 123, 610, "goldFont", "Web Demo", 30).setOrigin(0.5);
       this.children.bringToTop(robtopLogo);
       this.children.bringToTop(gjLogo);
-      this.children.bringToTop(Logo);
+      this.children.bringToTop(demoText);
       this.load.atlas("GJ_GameSheet", "assets/ui-graphics/sheets/GJ_GameSheet.png", "assets/ui-graphics/sheets/GJ_GameSheet.json");
       this.load.atlas("GJ_GameSheet02", "assets/ui-graphics/sheets/GJ_GameSheet02.png", "assets/ui-graphics/sheets/GJ_GameSheet02.json");
       this.load.atlas("SecretSheet", "assets/ui-graphics/sheets/SecretSheet.png", "assets/ui-graphics/sheets/SecretSheet.json");
