@@ -5927,12 +5927,12 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
       { text: "Former Developers:", scale: 0.9, font: "bigFont" },
       { text: "none", scale: 0.7, font: "goldFont" },
       { text: "Contributors:", scale: 0.9, font: "bigFont" },
-      { text: "Paulian", scale: 0.7, font: "goldFont" },
+      { text: "DSalukuti", scale: 0.7, font: "goldFont" },
        { text: "Artists:", scale: 0.9, font: "bigFont" },
       { text: "DSalukuti", scale: 0.7, font: "goldFont" },
      
       { text: "Playtesters:", scale: 0.9, font: "bigFont" },
-      { text: "Paulian,", scale: 0.7, font: "goldFont" },
+      { text: "DSalukuti,", scale: 0.7, font: "goldFont" },
       { text: "and many others", scale: 0.7, font: "goldFont" },
       { text: "© 2026 RobTop Games. All rights reserved.", scale: 0.4, font: "Arial", color: 0x000000 },
     ];
