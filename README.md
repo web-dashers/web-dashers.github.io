@@ -48,7 +48,7 @@
 -  **Slopes** - Slopes now work almost-perfectly.
 
 ## Existing Features that are Bugged and are Planned on being Improved
-- **None** - Yay!!
+- **Macro** - Noo!! The macro is not macroing!
 
 ## Things currently in development:
 - **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
