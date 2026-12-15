@@ -42,6 +42,7 @@
 - **Icon Kit** - A working Icon Kit with different colors, glow, and custom icons to import and chose from!
 - **All Gamemodes** - Currently, every Gamemode has been implemented (including Freemode).
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
+- **Straight-fly** - Some of you might be sad for this, but we made straightflying feel normal instead of too easy. :( 
 -  **Online Levels** - The levels are now fully working. You can search up real levels, and sync up with all the event levels!
 -  **Build Mode** - You can now build levels, but cannot upload them.
 -  **Slopes** - Slopes now work almost-perfectly.
