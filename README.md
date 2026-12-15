@@ -1,6 +1,6 @@
 
 > [!NOTE]
-> This project has been forked from Web Dashers. We are adding extra features, and making it feel more like real Geometry Dash. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you so much for your support!
+> This project has been forked from Web Dashers. We are adding extra features, and making it feel more like real Geometry Dash. Please be patient with us as we work on it, and please report any bugs you find to the Discord server (specifically on the #`bug-report` forum) or the Issues page on this repository. Thank you so much for your support! PS: You can now search up online levels, and they sync to real GD. real GD levels, and event levels. cool right?
 
 <div align="center">
   <img  
