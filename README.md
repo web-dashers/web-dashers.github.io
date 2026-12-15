@@ -44,9 +44,10 @@
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
 -  **Online Levels** - The levels are now fully working. You can search up real levels, and sync up with all the event levels!
 -  **Build Mode** - You can now build levels, but cannot upload them.
+-  **Slopes** - Slopes now work almost-perfectly.
 
 ## Existing Features that are Bugged and are Planned on being Improved
-- **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
+- **None** - Yay!!
 
 ## Things currently in development:
 - **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
