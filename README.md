@@ -11,7 +11,7 @@
   <strong>A browser game that feels exactly like Geometry Dash!!</strong>
   </p>
   <a 
-  href="https://4arav-1231.github.io/ARstudiosGD/" 
+  href="https://arstudiosgd.vercel.app/" 
   target="_blank">
     <img 
     width="279" 
@@ -42,10 +42,11 @@
 - **Icon Kit** - A working Icon Kit with different colors, glow, and custom icons to import and chose from!
 - **All Gamemodes** - Currently, every Gamemode has been implemented (including Freemode).
 - **Extra Settings** - You can enable and disable things like Noclip or Show Hitboxes from the settings menu, along with other settings, like the level percentage!
+-  **Online Levels** - The levels are now fully working. You can search up real levels, and sync up with all the event levels!
+-  **Build Mode** - You can now build levels, but cannot upload them.
 
 ## Existing Features that are Bugged and are Planned on being Improved
 - **Slopes** - Slopes are in game but extremely buggy in most Gamemodes but makes more levels possible than without them.
-- **Online Levels** - The levels are in game but the servers are not connecting.
 
 ## Things currently in development:
 - **Level Editor** - We wish to add a fully working level editor, with all of the objects in Geometry Dash to choose from, and more! Currently, the editor is very run down and still needs a big amount of it's features to be added.
@@ -59,7 +60,7 @@
 - **GDPS** - In the future we may move to a GDPS system to become more of our own community but we will also keep Official GD Servers as an option.
 
 ### Come try out the WIP Web Dashers demo at:
-**[https://4arav-1231.github.io/ARstudiosGD/](https://4arav-1231.github.io/ARstudiosGD/)**
+**[here!](https://arstudiosgd.vercel.app/)**
 
 <sub> Last updated: 12/12/2026
 
