@@ -224,7 +224,7 @@ class BootScene extends Phaser.Scene {
       "Programming amazing AI",
       "Hiding secret vault",
       "Spooky doesn't get out much",
-      "Rohan was here",
+      "rsalukuti was here",
       "Warp Speed",
       "So, what's up?",
       "Hold on, reading the manual",
