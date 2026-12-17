@@ -1145,7 +1145,7 @@ class GameScene extends UIScene {
         startPosSwitcher: false,
         smartStartPos: false,
         startPosOpacity: 1,
-        progressBar: false,
+        progressBar: true,
         hitboxTrail: false,
         showFPS: false,
         hidePauseBtn: false,
