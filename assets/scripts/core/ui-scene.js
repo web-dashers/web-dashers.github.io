@@ -388,12 +388,15 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         let _savedLevels = JSON.parse(localStorage.getItem(_savedKey) || "[]");
         const numericId = String(lvl.id);
         const _globalMatches = window._onlineLevelId === "online_" + numericId.replace(/^online_/, "");
-        const _alreadySaved = _savedLevels.some(sl => String(sl.id) === numericId);
-        if (!_alreadySaved) {
-          _savedLevels.unshift({
+        const savedIndex = _savedLevels.findIndex(sl => String(sl.id) === numericId);
+        if (savedIndex === -1 || lvl.levelString) {
+          const levelString = lvl.levelString || (_globalMatches && window._onlineLevelString);
+          const songOffset = lvl.levelString ? (lvl.songOffset || 0) : (_globalMatches && window._onlineSongOffset) || 0;
+          const savedLevel = {
             id: numericId,
             name: lvl.name || "Online Level",
             author: lvl.author || "Unknown",
+            wbdlDemonId: lvl.wbdlDemonId,
             customSongID: lvl.customSongID || null,
             officialSong: lvl.officialSong || 0,
             songName: lvl.songName || "Unknown",
@@ -406,16 +409,21 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
             length: lvl.length || 0,
             featured: !!lvl.featured,
             epic: lvl.epic || 0,
-            savedAt: Date.now(),
-            songOffset: (_globalMatches && window._onlineSongOffset) || 0
-          });
+            savedAt: _savedLevels[savedIndex]?.savedAt ?? Date.now(),
+            songOffset
+          };
+          if (savedIndex === -1) {
+            _savedLevels.unshift(savedLevel);
+          } else {
+            _savedLevels[savedIndex] = savedLevel;
+          }
           localStorage.setItem(_savedKey, JSON.stringify(_savedLevels));
-          if (_globalMatches && window._onlineLevelString) {
+          if (levelString) {
             window.LevelDB.save(numericId, {
-              levelString: window._onlineLevelString,
+              levelString,
               officialSong: lvl.officialSong || 0,
               customSongID: lvl.customSongID || "",
-              songOffset: window._onlineSongOffset || 0
+              songOffset
             }).catch(() => {});
           }
         }
@@ -822,21 +830,23 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     this._playSelectedOnlineLevel = async (lvl, hooks = {}) => {
       if (!lvl || !lvl.id) return false;
 
-      let _cachedLevelString = null;
+      let _cachedLevelString = lvl.levelString || null;
       let _cachedOfficialSong = lvl.officialSong || 0;
       let _cachedCustomSongID = lvl.customSongID || "";
       let _cachedSongOffset = lvl.songOffset || 0;
-      try {
-        const _savedList = JSON.parse(localStorage.getItem("gd_saved_online_levels") || "[]");
-        const _numId = String(lvl.id).replace(/^online_/, "");
-        const _cached = _savedList.find(sl => String(sl.id).replace(/^online_/, "") === _numId);
-        if (_cached && _cached.levelString) {
-          _cachedLevelString = _cached.levelString;
-          _cachedCustomSongID = _cached.customSongID || _cachedCustomSongID;
-          _cachedOfficialSong = _cached.officialSong || _cachedOfficialSong;
-          _cachedSongOffset = _cached.songOffset || _cachedSongOffset;
-        }
-      } catch(_e) {}
+      if (!_cachedLevelString) {
+        try {
+          const _savedList = JSON.parse(localStorage.getItem("gd_saved_online_levels") || "[]");
+          const _numId = String(lvl.id).replace(/^online_/, "");
+          const _cached = _savedList.find(sl => String(sl.id).replace(/^online_/, "") === _numId);
+          if (_cached && _cached.levelString) {
+            _cachedLevelString = _cached.levelString;
+            _cachedCustomSongID = _cached.customSongID || _cachedCustomSongID;
+            _cachedOfficialSong = _cached.officialSong || _cachedOfficialSong;
+            _cachedSongOffset = _cached.songOffset || _cachedSongOffset;
+          }
+        } catch(_e) {}
+      }
       if (!_cachedLevelString) {
         try {
           const _stored = await window.LevelDB.load(lvl.id);
@@ -1001,30 +1011,36 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     };
     this._duplicateOnlineLevelToEditor = async (lvl) => {
       if (!lvl || !lvl.id) return;
-      const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-      if (!PROXY_BASE) { console.warn("Duplicate level: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return; }
       try {
-        const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
-        });
-        if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        const rawResponse = await res.text();
-        if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) return;
+        let levelString = lvl.levelString;
+        let officialSong = parseInt(lvl.officialSong) || 0;
+        let customSongID = lvl.customSongID || "";
+        let levelVersion = lvl.version || 1;
 
-        const lvlParts = rawResponse.split("#")[0].split(":");
-        const m = {};
-        for (let i = 0; i + 1 < lvlParts.length; i += 2) m[lvlParts[i]] = lvlParts[i + 1];
+        if (!levelString) {
+          const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
+          if (!PROXY_BASE) throw new Error("Duplicate level proxy is not configured");
+          const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: `levelID=${lvl.id}&secret=Wmfd2893gb7`
+          });
+          if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
 
-        const levelString = m["4"] || "";
-        if (!levelString) { console.warn("Duplicate level: no level data in response"); return; }
+          const rawResponse = await res.text();
+          if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) return;
+          const lvlParts = rawResponse.split("#")[0].split(":");
+          const m = {};
+          for (let i = 0; i + 1 < lvlParts.length; i += 2) m[lvlParts[i]] = lvlParts[i + 1];
 
-        const officialSong = parseInt(m["12"]) || 0;
-        const customSongID = (m["35"] || "").trim();
+          levelString = m["4"];
+          if (!levelString) { console.warn("Duplicate level: no level data in response"); return; }
+          officialSong = parseInt(m["12"]) || 0;
+          customSongID = (m["35"] || "").trim();
+          levelVersion = parseInt(m["16"]) || 1;
+        }
+
         const isCustomSong = !!customSongID && customSongID !== "0";
-        const levelVersion = parseInt(m["16"]) || 1;
-
         let songName, songId;
         if (isCustomSong) {
           songId = parseInt(customSongID) || 0;
@@ -2322,33 +2338,42 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         }
         this._openOnlineLevelsScene(searchParams, () => this._closeSearchMenu(true));
       };
-      const _doSearchInner = async (levelId) => {
-        const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
-        if (!PROXY_BASE) { console.warn("Level search: window._gdProxyUrl is not configured"); this._showServerErrorPopup(); return; }
-        const formBody = `levelID=${levelId}&secret=Wmfd2893gb7`;
-        const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: formBody
-        });
-        if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
-        const rawResponse = await res.text();
-        if (!rawResponse || rawResponse === "-1" || !rawResponse.includes(":")) {
-          return;
+      const _doSearchInner = async (levelId, demonId = null) => {
+        const fromWbdl = demonId !== null;
+        let rawResponse;
+        let wbdlLevel;
+        if (fromWbdl) {
+          wbdlLevel = await window.ApiWrapper.downloadWbdlLevel(demonId);
+          rawResponse = wbdlLevel.rawResponse;
+        } else {
+          const PROXY_BASE = (window._gdProxyUrl || "").replace(/\/$/, "");
+          if (!PROXY_BASE) throw new Error("Level search proxy is not configured");
+          const res = await fetch(`${PROXY_BASE}/downloadGJLevel22.php`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: `levelID=${levelId}&secret=Wmfd2893gb7`
+          });
+          if (!res.ok) throw new Error(`Proxy returned ${res.status}`);
+          rawResponse = await res.text();
         }
 
         const responseSegments = rawResponse.split("#");
         const lvlParts = responseSegments[0].split(":");
-        const lvlMap = {};
+        const lvlMap = Object.create(null);
         for (let i = 0; i + 1 < lvlParts.length; i += 2) {
           lvlMap[lvlParts[i]] = lvlParts[i + 1];
         }
+
+        if (fromWbdl && (!/^\d+$/.test(lvlMap["1"]) || !lvlMap["4"]?.trim())) {
+          throw new Error("The WBDL servers returned an invalid level. Please contact a List Admin.");
+        }
+        if (lvlParts.length < 2) return;
 
         const levelData = {
 
           id: lvlMap["1"] || levelId,
           title: (lvlMap["2"] || "Online Level").trim(),
-          description: lvlMap["3"] ? atob(lvlMap["3"].replace(/-/g, '+').replace(/_/g, '/')) : "",
+          description: fromWbdl ? _decodeTextObjectString(lvlMap["3"]?.replace(/\+/g, "-").replace(/\//g, "_")) : (lvlMap["3"] ? atob(lvlMap["3"].replace(/-/g, '+').replace(/_/g, '/')) : ""),
           string: lvlMap["4"] || null,
           version: parseInt(lvlMap["5"]) || 1,
 
@@ -2359,7 +2384,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           customSongID: (lvlMap["35"] || "").trim(),
           isCustomSong: !!(lvlMap["35"] || "").trim() && (lvlMap["35"] || "").trim() !== "0",
           isLibrarySong: !!(lvlMap["35"] || "").trim() && (lvlMap["35"] || "").trim() !== "0" && parseInt((lvlMap["35"] || "").trim()) >= 1000000,
-          offset: parseFloat(lvlMap["45"] || "0") || 0,
+          offset: fromWbdl ? 0 : (parseFloat(lvlMap["45"] || "0") || 0),
 
           difficulty: (() => {
             const isDemon = parseInt(lvlMap["17"]) === 1;
@@ -2381,6 +2406,8 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           stars: parseInt(lvlMap["18"]) || 0,
           diamonds: parseInt(lvlMap["46"]) || 0,
           orbs: parseInt(lvlMap["48"]) || 0,
+          coins: parseInt(lvlMap["37"]) || 0,
+          coinsVerified: lvlMap["38"] === "1",
           length: parseInt(lvlMap["15"]) || 0,
           featured: (parseInt(lvlMap["19"]) || 0) > 0,
           epic: parseInt(lvlMap["42"]) || 0,
@@ -2395,6 +2422,19 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           chk: lvlMap["chk"] || null,
           rs: lvlMap["rs"] || null
         };
+        const position = Number(wbdlLevel?.position);
+        if (wbdlLevel?.listType === "primary" && Number.isInteger(position) && position > 0) {
+          // reminder for myself (lasokar) to update this as the WBDL difficulty ceiling increases - please no one remove this comment
+          const faces = [
+            [6, 10],
+            [30, 9],
+            [50, 6],
+            [75, 8],
+            [150, 7]
+          ];
+          const match = faces.find(([maxPosition]) => position <= maxPosition);
+          if (match) levelData.difficulty = match[1];
+        }
         console.groupCollapsed("level data");
         const { string, ...tableFriendlyData } = levelData;
         console.table(tableFriendlyData);
@@ -2404,16 +2444,15 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
         let songNameForCell = levelData.isCustomSong
           ? ("Song #" + levelData.customSongID)
           : (window.allLevels && window.allLevels[levelData.officialSong] ? window.allLevels[levelData.officialSong][1] : "Unknown");
-        try {
-          const infoRes = await fetch(`https://gdbrowser.com/api/level/${levelData.id}`);
-          if (infoRes.ok) {
-            const infoData = await infoRes.json();
-            if (infoData) {
-              if (infoData.author) authorName = infoData.author;
-              if (infoData.songName) songNameForCell = infoData.songName;
-            }
-          }
-        } catch (_e) {}
+        if (fromWbdl) {
+          authorName = await window.ApiWrapper.getLevelAuthor(levelData.id, levelData.playerID, responseSegments[3]);
+        } else {
+          try {
+            const infoData = await window.ApiWrapper.getGDBrowserLevel(levelData.id);
+            if (infoData?.author) authorName = infoData.author;
+            if (infoData?.songName) songNameForCell = infoData.songName;
+          } catch (_e) {}
+        }
 
         const cellData = {
           ...levelData,
@@ -2422,26 +2461,50 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           songName: songNameForCell
         };
 
+        if (fromWbdl) {
+          cellData.levelString = string;
+          cellData.wbdlDemonId = demonId;
+        }
+        if (this._searchOverlay !== overlay || !overlay.scene) return;
         htmlInput.remove();
         window.removeEventListener("resize", _repositionInput);
         this._searchHtmlInput = null;
         this._searchInputResizeFn = null;
-        this._openSearchResultScene(cellData, () => this._closeSearchMenu(true));
+        const closeSearch = () => this._closeSearchMenu(true);
+        if (fromWbdl) {
+          window._selectedLevelData = cellData;
+          this._openPlayMenu(null, closeSearch);
+        } else {
+          this._openSearchResultScene(cellData, closeSearch);
+        }
+        return true;
       };
       this._searchOverlayObjects.push(overlay, blocker, backBtn);
-      if (window.levelID && !window.alreadydownloaded) { // if there's an ID parameter, load it directly
+      this._searchHtmlInput = htmlInput;
+      this._searchInputResizeFn = _repositionInput;
+      if (!window.alreadydownloaded && (wbdlDemonId !== null || window.levelID)) {
         window.alreadydownloaded = true;
-        htmlInput.remove();
-        const loadingBg = this.add.graphics().setScrollFactor(0).setDepth(1000);
-        loadingBg.fillStyle(0x000000, 1);
-        loadingBg.fillRect(0, 0, sw, sh);
+        _loading = true;
+        const loadingBg = this.add.rectangle(sw / 2, sh / 2, sw, sh, 0x000000)
+          .setScrollFactor(0).setDepth(1000).setInteractive();
         const loadingText = this.add.bitmapText(sw / 2, sh / 2, "bigFont", "Loading level...", 30)
           .setScrollFactor(0).setDepth(1001).setOrigin(0.5);
         this._searchOverlayObjects.push(loadingBg, loadingText);
-        _doSearchInner(window.levelID);
+        _doSearchInner(window.levelID, wbdlDemonId)
+          .catch(err => {
+            console.warn("Failed to load linked level", err);
+            if (this._searchOverlay === overlay && overlay.scene) {
+              this._showServerErrorPopup("Could not load this level.");
+            }
+          })
+          .then(opened => {
+            if (!opened) {
+              loadingBg.destroy();
+              loadingText.destroy();
+            }
+            _loading = false;
+          });
       }
-      this._searchHtmlInput = htmlInput;
-      this._searchInputResizeFn = _repositionInput;
     };
     this._closeSearchMenu = (silent = false, onComplete = null) => {
       if (!this._searchOverlay) return;
@@ -11827,6 +11890,7 @@ window.open("https://github.com/web-dashers/web-dashers.github.io", "_blank"); }
       _updateSavedNav();
     } else {
       const _needsFetch = savedLevelData.filter(ld => {
+        if (ld.wbdlDemonId) return false;
         const numericId = String(ld.id || "").replace(/^online_/, "");
         return /^\d+$/.test(numericId) && (!ld.author || ld.author === "Unknown" || !ld.songName || ld.songName === "Unknown" || ld.difficulty === 0 || ld.difficulty == null);
       });

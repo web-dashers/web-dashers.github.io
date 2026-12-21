@@ -6,6 +6,61 @@ window.ApiWrapper = class ApiWrapper {
 	static getProxy() {
 		return this.proxyurl;
 	}
+	static async downloadWbdlLevel(demonId) {
+		if (!/^\d+$/.test(demonId)) throw new Error("Invalid WBDL demon ID");
+		const response = await fetch(`https://webdemonlist.org/api/demons/${demonId}/level-data`, {
+			signal: AbortSignal.timeout?.(15000)
+		});
+		if (!response.ok) throw new Error(`WBDL returned ${response.status}`);
+		const { levelData, listType, position } = await response.json();
+		if (typeof levelData !== "string" || !levelData.trim()) {
+			throw new Error("Missing WBDL level data");
+		}
+		const binary = atob(levelData.replace(/-/g, "+").replace(/_/g, "/"));
+		const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+		return {
+			rawResponse: pako.ungzip(bytes, { to: "string" }),
+			listType,
+			position
+		};
+	}
+	static async getGDBrowserLevel(levelId, options) {
+		const response = await fetch(`https://gdbrowser.com/api/level/${encodeURIComponent(levelId)}`, options);
+		return response.ok ? response.json() : null;
+	}
+	static async getLevelAuthor(levelId, playerId, creatorData = "") {
+		const findAuthor = records => {
+			for (const record of records.split("|")) {
+				const match = /^(\d+):([^:]+):\d+$/.exec(record);
+				if (match && match[1] === playerId) return match[2].trim();
+			}
+			return "";
+		};
+		const author = findAuthor(creatorData);
+		if (author) return author;
+		if (!/^[1-9]\d*$/.test(playerId)) return "Unknown";
+		const info = await this.getGDBrowserLevel(levelId, {
+			signal: AbortSignal.timeout?.(4000)
+		}).catch(() => null);
+		if (String(info?.playerID) === playerId && typeof info.author === "string") {
+			const name = info.author.trim();
+			if (name) return name;
+		}
+		try {
+			const response = await window.fetchGdApi("/getGJLevels21.php", {
+				method: "POST",
+				headers: { "Content-Type": "application/x-www-form-urlencoded" },
+				body: `str=${encodeURIComponent(levelId)}&type=0&page=0&total=0&secret=Wmfd2893gb7`,
+				signal: AbortSignal.timeout?.(6000)
+			});
+			const [, creators = ""] = (await response.text()).split("#");
+			const name = findAuthor(creators);
+			if (name) return name;
+		} catch (err) {
+			console.warn("Could not resolve the level creator", err);
+		}
+		return `Player ${playerId}`;
+	}
 	static async downloadSong(id) {
 		let data = `songID=${id}&secret=Wmfd2893gb7`
 		let response = await window.fetchGdApi("/getGJSongInfo.php", {
