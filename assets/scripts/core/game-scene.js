@@ -818,8 +818,8 @@ class GameScene extends UIScene {
     } else if (this._audio.isplaying() && !shouldPlayMenuMusic) {
       this._audio.stopMusic();
     }
-    if (window.levelID && !returningToMenuOverlay) {
-        this._openSearchMenu();
+    if (!returningToMenuOverlay && !window.alreadydownloaded && (wbdlDemonId !== null || window.levelID)) {
+      this._openSearchMenu();
     }
     if (this.game.registry.get("autoStartGame")) {
       if (!window.settingsMap) {
@@ -900,7 +900,7 @@ class GameScene extends UIScene {
     this.game.registry.remove("fadeInFromBlack");
     this.cameras.main.fadeIn(400, 0, 0, 0);
   }
-  if (this._menuActive && !window._newsAutoOpened && !new URLSearchParams(window.location.search).has("id")) {
+  if (this._menuActive && !window._newsAutoOpened && wbdlDemonId === null && !urlParams.has("id")) {
     window._newsAutoOpened = true;
     this._buildNewsPopup();
     const updateNoticeVersion = (this._newsPages?.[0]?.title || "News").trim();
