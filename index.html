@@ -102,6 +102,105 @@
                 }
                 return songInfoPending[id].then(function (r) { return songInfoResponse(r.text, r.status); });
             }
+            var GD_PAGES = /(getGJLevels21|downloadGJLevel22|getGJSongInfo|getGJDailyLevel)\.php/;
+            var WISP_IDLE_MS = 30000;
+            var WISP_SERVERS = [
+                "wss://wisp.freewisp.org/"
+            ];
+            var wispIndex = 0;
+            var wispSession = null;
+            var wispSessions = [];
+            var wispActive = 0;
+            var wispIdleTimer = null;
+            var wispLoading = null;
+            var wispDownUntil = 0;
+            function loadWisp() {
+                if (!wispLoading) {
+                    wispLoading = new Promise(function (resolve, reject) {
+                        var script = document.createElement("script");
+                        script.src = "https://cdn.jsdelivr.net/npm/libcurl.js@0.7.5/libcurl_full.js";
+                        script.integrity = "sha384-3tdG8O0pBzLL/H5gcrzmrzTwUw8EXM6vr2qszHS0OBDWH6jFWCEVlK/QZREme5D8";
+                        script.crossOrigin = "anonymous";
+                        script.onload = resolve;
+                        script.onerror = function () { script.remove(); reject(new Error("Wisp client unavailable")); };
+                        document.head.appendChild(script);
+                    }).then(function () {
+                        return libcurl.load_wasm();
+                    }).then(function () {
+                        useWispServer(0);
+                    }).catch(function (err) {
+                        wispLoading = null;
+                        throw err;
+                    });
+                }
+                return wispLoading;
+            }
+            function useWispServer(index) {
+                wispIndex = index % WISP_SERVERS.length;
+                libcurl.set_websocket(WISP_SERVERS[wispIndex]);
+                wispSession = new libcurl.HTTPSession();
+                wispSessions.push(wispSession);
+            }
+            function closeWisp() {
+                wispSessions.forEach(function (session) { try { session.close(); } catch (e) {} });
+                wispSessions = [];
+                wispSession = null;
+                var connections = libcurl.wisp.wisp_connections;
+                Object.keys(connections).forEach(function (server) {
+                    var connection = connections[server];
+                    delete connections[server];
+                    connection.on_ws_close();
+                    connection.dispatchEvent = function () { return true; };
+                    connection.ws.close();
+                });
+            }
+            function holdWisp(promise) {
+                wispActive++;
+                clearTimeout(wispIdleTimer);
+                return promise.finally(function () {
+                    if (--wispActive === 0) wispIdleTimer = setTimeout(closeWisp, WISP_IDLE_MS);
+                });
+            }
+            function withTimeout(promise) {
+                var timer;
+                var timeout = new Promise(function (_, reject) {
+                    timer = setTimeout(function () { reject(new Error("Wisp timed out")); }, 15000);
+                });
+                return Promise.race([promise, timeout]).finally(function () { clearTimeout(timer); });
+            }
+            function wispRequest(page, body) {
+                if (!wispSession) useWispServer(wispIndex);
+                return holdWisp(withTimeout(wispSession.fetch("https://www.boomlings.com/database/" + page, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": " " },
+                    body: body
+                }).then(function (res) {
+                    return res.text().then(function (text) {
+                        if (!res.ok || isBlockPage(text)) throw new Error("GD refused the Wisp request");
+                        return text;
+                    });
+                })));
+            }
+            function viaWisp(page, body) {
+                if (Date.now() < wispDownUntil) return Promise.reject(new Error("Wisp is down"));
+                var tries = 0;
+                function attempt() {
+                    var index = wispIndex;
+                    return wispRequest(page, body).catch(function (err) {
+                        if (index === wispIndex) useWispServer(index + 1);
+                        if (++tries >= WISP_SERVERS.length) throw err;
+                        return attempt();
+                    });
+                }
+                return withTimeout(loadWisp()).then(attempt).then(function (text) {
+                    return new Response(text, { status: 200, headers: { "Content-Type": "text/plain" } });
+                }, function (err) {
+                    console.warn("Wisp fallback failed", err);
+                    wispDownUntil = Date.now() + 60000;
+                    if (wispSession) closeWisp();
+                    throw err;
+                });
+            }
             window.fetch = function (input, init) {
                 var isRequestObj = (typeof Request !== "undefined") && (input instanceof Request);
                 var url = isRequestObj ? input.url : input;
@@ -115,11 +214,12 @@
                 var attempts = 0;
                 var lastError = null;
                 var isAudio = url.indexOf("/audio-proxy?") !== -1;
+                var maxAttempts = GD_PROXY_HOSTS.length;
                 function tryHost(hostIndex) {
                     var host = GD_PROXY_HOSTS[hostIndex];
                     var attemptUrl = withHost(url, oldHost, host);
                     var attemptInput = isRequestObj ? new Request(attemptUrl, input) : attemptUrl;
-                    var canRetry = attempts < GD_PROXY_HOSTS.length - 1;
+                    var canRetry = attempts < maxAttempts - 1;
                     function next() {
                         attempts++;
                         return tryHost((hostIndex + 1) % GD_PROXY_HOSTS.length);
@@ -147,7 +247,7 @@
                         });
                     }, function (err) {
                         lastError = err;
-                        if (attempts < GD_PROXY_HOSTS.length - 1) {
+                        if (canRetry) {
                             attempts++;
                             var nextIndex = (hostIndex + 1) % GD_PROXY_HOSTS.length;
                             return tryHost(nextIndex);
@@ -155,11 +255,27 @@
                         throw lastError;
                     });
                 }
+                function load() {
+                    var pageMatch = GD_PAGES.exec(decodeURIComponent(url));
+                    var body = !isRequestObj && init && typeof init.body === "string" ? init.body : null;
+                    if (isAudio || !pageMatch || body === null) return tryHost(activeIndex);
+                    maxAttempts = 1;
+                    function useWisp() {
+                        return viaWisp(pageMatch[0], body).catch(function () {
+                            attempts = 0;
+                            maxAttempts = GD_PROXY_HOSTS.length - 1;
+                            return tryHost(1);
+                        });
+                    }
+                    return tryHost(0).then(function (res) {
+                        return res.ok ? res : useWisp();
+                    }, useWisp);
+                }
                 if (activeIndex !== 0 && Date.now() - fallbackSince > 300000) activeIndex = 0;
                 var songBody = !isRequestObj && init && typeof init.body === "string" && url.indexOf("getGJSongInfo.php") !== -1 ? init.body : null;
                 var songMatch = songBody && /(?:^|&)songID=(\d+)/.exec(songBody);
-                if (songMatch) return cachedSongInfo(songMatch[1], function () { return tryHost(activeIndex); });
-                return tryHost(activeIndex);
+                if (songMatch) return cachedSongInfo(songMatch[1], load);
+                return load();
             };
         })();
     </script>
