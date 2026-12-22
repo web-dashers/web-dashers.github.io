@@ -104,6 +104,7 @@
             }
             var GD_PAGES = /(getGJLevels21|downloadGJLevel22|getGJSongInfo|getGJDailyLevel)\.php/;
             var WISP_IDLE_MS = 30000;
+            var WISP_SONG_MS = 60000;
             var WISP_SERVERS = [
                 "wss://wisp.freewisp.org/"
             ];
@@ -201,6 +202,32 @@
                     throw err;
                 });
             }
+            function songViaWisp(songUrl, signal) {
+                var controller = new AbortController();
+                function abort() { controller.abort(); }
+                if (signal) {
+                    if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+                    signal.addEventListener("abort", abort);
+                }
+                return withTimeout(loadWisp()).then(function () {
+                    if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+                    if (!wispSession) useWispServer(wispIndex);
+                    var timer = setTimeout(abort, WISP_SONG_MS);
+                    var aborted = new Promise(function (_, reject) {
+                        controller.signal.addEventListener("abort", function () { reject(new DOMException("Aborted", "AbortError")); });
+                    });
+                    var download = wispSession.fetch(songUrl, { signal: controller.signal }).then(function (res) {
+                        var type = res.headers.get("Content-Type") || "";
+                        if (!res.ok || /^text\//i.test(type)) throw new Error("Song unavailable through Wisp");
+                        return res.arrayBuffer().then(function (data) {
+                            return new Response(data, { status: 200, headers: { "Content-Type": type || "audio/mpeg", "Content-Length": String(data.byteLength) } });
+                        });
+                    });
+                    return holdWisp(Promise.race([download, aborted])).finally(function () { clearTimeout(timer); });
+                }).finally(function () {
+                    if (signal) signal.removeEventListener("abort", abort);
+                });
+            }
             window.fetch = function (input, init) {
                 var isRequestObj = (typeof Request !== "undefined") && (input instanceof Request);
                 var url = isRequestObj ? input.url : input;
@@ -255,10 +282,28 @@
                         throw lastError;
                     });
                 }
+                function loadSong() {
+                    var songUrl = new URL(url).searchParams.get("url");
+                    var signal = isRequestObj ? input.signal : init && init.signal;
+                    function lastResort(finish) {
+                        if (!songUrl) return finish();
+                        return songViaWisp(songUrl, signal).catch(function (err) {
+                            if (signal && signal.aborted) throw err;
+                            console.warn("Wisp song fallback failed", err);
+                            return finish();
+                        });
+                    }
+                    return tryHost(activeIndex).then(function (res) {
+                        return res.ok ? res : lastResort(function () { return res; });
+                    }, function (err) {
+                        return lastResort(function () { throw err; });
+                    });
+                }
                 function load() {
+                    if (isAudio) return loadSong();
                     var pageMatch = GD_PAGES.exec(decodeURIComponent(url));
                     var body = !isRequestObj && init && typeof init.body === "string" ? init.body : null;
-                    if (isAudio || !pageMatch || body === null) return tryHost(activeIndex);
+                    if (!pageMatch || body === null) return tryHost(activeIndex);
                     maxAttempts = 1;
                     function useWisp() {
                         return viaWisp(pageMatch[0], body).catch(function () {
