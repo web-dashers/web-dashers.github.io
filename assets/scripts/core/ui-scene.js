@@ -2134,6 +2134,7 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
           const buttonTypes = {
             "Downloads": 1,
             "Likes": 2,
+			"Hyped": 31,
             "Trending": 3,
             "Recent": 4,
             "Magic": 7,
