@@ -1640,6 +1640,8 @@ class GameScene extends UIScene {
     fileInput.click();
   }
   _resetGameplayState() {
+    this._autoPlayAssisted = false;
+    window.AutoPlayAI?.reset();
     this._cameraX = -centerX;
     this._cameraY = 0;
     this._cameraXRef._v = -centerX;
@@ -2254,6 +2256,7 @@ class GameScene extends UIScene {
     return _0xd8019e * 60;
   }
   update(_0x54fa47, deltaTime) {
+    window.AutoPlayAI?.updateUI(this);
     this._restoreMirrorTransforms();
     if (this._pauseBtn && window.hidePauseBtn) {
       this._pauseBtn.setAlpha(0);
@@ -2599,7 +2602,7 @@ class GameScene extends UIScene {
         this._totalDeaths++;
         localStorage.setItem("gd_totalDeaths", this._totalDeaths);
       }
-      if (!this._newBestShown) {
+      if (!this._autoPlayAssisted && !this._newBestShown) {
         this._newBestShown = true;
         let _0x435587 = this._level.endXPos || 6000;
         let _0x169d53 = this._playerWorldX;
@@ -2763,6 +2766,7 @@ class GameScene extends UIScene {
       this._physicsFrame++;
       this._physicsTick = (this._physicsTick || 0) + 1;
       this._applyJumpInput();
+      window.AutoPlayAI?.step(this);
       if (this._macroBot?.playing) {
         this._macroBot.step(this._physicsFrame);
       }
@@ -3662,7 +3666,9 @@ _applyMirrorEffect() {
     this._player.playEndAnimation(this._level.endXPos, () => this._levelComplete(), this._endPortalGameY);
   }
   _levelComplete() {
-    if (!this._practicedMode.practiceMode) {
+    if (this._autoPlayAssisted) {
+      this._level.resetCoinsForEditorCompletion?.();
+    } else if (!this._practicedMode.practiceMode) {
       const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
       if (isNonPersistentCoinLevel) {
         this._level.resetCoinsForEditorCompletion?.();
