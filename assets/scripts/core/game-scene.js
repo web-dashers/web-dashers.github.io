@@ -1586,6 +1586,7 @@ class GameScene extends UIScene {
     window.macroBot = this._macroBot;
   }
   _startMacroRecording(meta = {}) {
+    window.AutoPlayAI?.setEnabled(false, this);
     if (!this._macroBot) this._initMacroBot();
     this._macroBot.startRecording({
       level: window.currentlevel?.[2] || "",
@@ -1597,6 +1598,7 @@ class GameScene extends UIScene {
     return this._macroBot.stopRecording();
   }
   _startMacroPlayback(macroData) {
+    window.AutoPlayAI?.setEnabled(false, this);
     console.log(macroData);
     if (!this._macroBot) this._initMacroBot();
     this._macroBot.startPlayback(macroData);
@@ -2368,7 +2370,7 @@ class GameScene extends UIScene {
     this._bottedIndicator.setVisible(this._macroBot?.playing && !this._menuActive && !this._paused && !this._levelWon);
     this._bottedIndicator.setPosition(10, 10 + (window.noClip * 20) + (window.noClip && window.noClipAccuracy * 40) + (window.showCPS * 20));
     if (this._macroBtn){
-      this._macroBtn.setVisible(window.macroBot);
+      this._macroBtn.setVisible(true);
     }
 
     this._fpsAccum += deltaTime;
