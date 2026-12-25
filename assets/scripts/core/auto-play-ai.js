@@ -83,43 +83,20 @@
     return false;
   }
 
-  let enabled = false, button = null, activeScene = null, held = false, planX = -Infinity, planned = false;
-  function setEnabled(value) {
+  let enabled = false, activeScene = null, held = false, planX = -Infinity, planned = false;
+  function setEnabled(value, scene = activeScene) {
+    if (value && (scene?._macroBot?.playing || scene?._macroBot?.recording)) return false;
     enabled = !!value;
     planX = -Infinity;
-    if (enabled && activeScene) activeScene._autoPlayAssisted = true;
+    if (enabled && scene) scene._autoPlayAssisted = true;
     if (!enabled && held && activeScene) activeScene._releaseButton(true);
     held = false;
-    if (button) {
-      button.textContent = enabled ? "Auto-play AI: ON (F8)" : "Auto-play AI: OFF (F8)";
-      button.setAttribute("aria-pressed", String(enabled));
-    }
+    return true;
   }
-  function mount() {
-    if (button || !document.body) return;
-    button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Auto-play AI: OFF (F8)";
-    button.setAttribute("aria-pressed", "false");
-    Object.assign(button.style, { position: "fixed", top: "8px", right: "8px", zIndex: "1000",
-      padding: "6px 10px", borderRadius: "6px", background: "#182238", color: "white",
-      border: "1px solid #8ca8dc", font: "12px sans-serif", display: "none" });
-    for (const event of ["pointerdown", "pointerup", "mousedown", "mouseup"]) {
-      button.addEventListener(event, e => e.stopPropagation());
-    }
-    button.addEventListener("click", e => { e.stopPropagation(); setEnabled(!enabled); });
-    document.body.appendChild(button);
-  }
-  window.addEventListener("keydown", e => {
-    if (e.code === "F8" && !e.repeat && activeScene) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setEnabled(!enabled);
-    }
-  }, true);
   window.AutoPlayAI = {
+    get enabled() { return enabled; },
+    setEnabled,
     updateUI(scene) {
-      mount();
       const active = !scene._menuActive && !scene._paused && !scene._slideIn
         && !scene._levelWon && !window.isEditor && !!scene._state;
       if (active) {
@@ -131,7 +108,6 @@
         planX = -Infinity;
         activeScene = null;
       }
-      if (button) button.style.display = active ? "block" : "none";
     },
     step(scene) {
       if (!enabled || activeScene !== scene || scene._state.isDead || scene._macroBot?.playing) return;
