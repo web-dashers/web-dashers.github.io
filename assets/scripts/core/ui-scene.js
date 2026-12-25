@@ -5834,9 +5834,25 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       this._macroPopup.add([createBtn, importBtn, exportBtn, playbackBtn, recordBtn]);
 
+      const autoAiButton = this.add.rectangle(centerX, centerY + 145, 280, 48, 0x2467a8)
+          .setStrokeStyle(2, 0x9bd7ff).setInteractive({ useHandCursor: true });
+      const autoAiLabel = this.add.bitmapText(centerX, centerY + 145, "goldFont", "AutoAI 1.0", 24).setOrigin(0.5);
+      this._macroPopup.add([autoAiButton, autoAiLabel]);
+      autoAiButton._bouncyVisualTargets = [{ target: autoAiButton, baseScale: 1 }, { target: autoAiLabel, baseScale: 1 }];
+      this._makeBouncyButton(autoAiButton, 1, () => {
+          if (!window.AutoPlayAI || this._macroBot?.playing || this._macroBot?.recording) return;
+          window.AutoPlayAI.setEnabled(!window.AutoPlayAI.enabled, this);
+          this._refreshMacroButtons();
+      });
+
       this._refreshMacroButtons = () => {
           const playing = !!this._macroBot?.playing;
           const recording = !!this._macroBot?.recording;
+          const aiEnabled = !!window.AutoPlayAI?.enabled;
+          autoAiLabel.setText(aiEnabled ? "AutoAI 1.0: ON" : "AutoAI 1.0: OFF");
+          autoAiButton.setFillStyle(aiEnabled ? 0x228b55 : 0x2467a8);
+          autoAiButton.setAlpha(playing || recording ? 0.5 : 1);
+          autoAiLabel.setAlpha(playing || recording ? 0.5 : 1);
 
           let currentMetaName = this._macroBot?.meta?.name;
           if (currentMetaName && currentMetaName !== this._macroName) {
