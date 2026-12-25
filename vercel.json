@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/audio-proxy", "destination": "/api/audio" },
+    { "source": "/:page([A-Za-z0-9]+\\.php)", "destination": "/api/gd?page=:page" }
+  ],
+  "functions": {
+    "api/gd.js": { "maxDuration": 15 },
+    "api/audio.js": { "maxDuration": 60 }
+  }
+}

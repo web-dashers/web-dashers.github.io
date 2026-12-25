@@ -1,4 +1,5 @@
 const GD = "https://www.boomlings.com/database/";
+const GD_SECRET = "Wmfd2893gb7";
 const PAGES = new Set(["getGJLevels21.php", "downloadGJLevel22.php", "getGJSongInfo.php", "getGJDailyLevel.php"]);
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -13,7 +14,9 @@ export function OPTIONS() {
 export async function POST(request) {
   const page = new URL(request.url).searchParams.get("page") || "";
   if (!PAGES.has(page)) return new Response("not allowed", { status: 403, headers: CORS });
-  const body = (await request.text()).slice(0, 2000);
+  const params = new URLSearchParams(await request.text());
+  params.set("secret", GD_SECRET);
+  const body = params.toString().slice(0, 2000);
   let r;
   try {
     r = await fetch(GD + page, {

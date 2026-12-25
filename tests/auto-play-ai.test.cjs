@@ -1,0 +1,17 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const sandbox = { window: { addEventListener() {} }, document: {}, playerSpeed: 12 };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../assets/scripts/core/auto-play-ai.js"), "utf8"), sandbox);
+const { bounds, clearance, groundDecision, flightDecision } = sandbox.window.AutoPlayAI._test;
+const hazard = { x: 45, y: 30, w: 12, h: 20, type: "hazard" };
+assert.equal(groundDecision({ y: 30 }, -60, 12, [hazard]), false);
+assert.equal(groundDecision({ y: 30 }, 20, 12, [hazard]), true);
+assert.equal(groundDecision({ y: 30 }, 20, 12, []), false);
+assert.ok(clearance(0, 30, 9, [hazard]) > 0);
+assert.ok(clearance(45, 30, 9, [hazard]) < 0);
+assert.equal(bounds({ x: 1, y: 2, w: 30, h: 10, rotationDegrees: 90, type: "solid" }).w.toFixed(0), "5");
+assert.equal(typeof flightDecision({ y: 100, isWave: true }, 0, 12, [hazard], false), "boolean");
+assert.equal(typeof flightDecision({ y: 100, isFlying: true, yVelocity: 0 }, 0, 12, [hazard], false), "boolean");
+console.log("Auto-play controller tests passed");
