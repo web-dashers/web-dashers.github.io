@@ -2,3 +2,4 @@
 /node_modules
 /server.js
 *.env*
+.vercel

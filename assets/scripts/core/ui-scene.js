@@ -5834,9 +5834,25 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
 
       this._macroPopup.add([createBtn, importBtn, exportBtn, playbackBtn, recordBtn]);
 
+      const autoAiButton = this.add.rectangle(centerX, centerY + 145, 280, 48, 0x2467a8)
+          .setStrokeStyle(2, 0x9bd7ff).setInteractive({ useHandCursor: true });
+      const autoAiLabel = this.add.bitmapText(centerX, centerY + 145, "goldFont", "AutoAI 1.0", 24).setOrigin(0.5);
+      this._macroPopup.add([autoAiButton, autoAiLabel]);
+      autoAiButton._bouncyVisualTargets = [{ target: autoAiButton, baseScale: 1 }, { target: autoAiLabel, baseScale: 1 }];
+      this._makeBouncyButton(autoAiButton, 1, () => {
+          if (!window.AutoPlayAI || this._macroBot?.playing || this._macroBot?.recording) return;
+          window.AutoPlayAI.setEnabled(!window.AutoPlayAI.enabled, this);
+          this._refreshMacroButtons();
+      });
+
       this._refreshMacroButtons = () => {
           const playing = !!this._macroBot?.playing;
           const recording = !!this._macroBot?.recording;
+          const aiEnabled = !!window.AutoPlayAI?.enabled;
+          autoAiLabel.setText(aiEnabled ? "AutoAI 1.0: ON" : "AutoAI 1.0: OFF");
+          autoAiButton.setFillStyle(aiEnabled ? 0x228b55 : 0x2467a8);
+          autoAiButton.setAlpha(playing || recording ? 0.5 : 1);
+          autoAiLabel.setAlpha(playing || recording ? 0.5 : 1);
 
           let currentMetaName = this._macroBot?.meta?.name;
           if (currentMetaName && currentMetaName !== this._macroName) {
@@ -5987,18 +6003,17 @@ this._menuFsBtn = this.add.image(33, 33, "GJ_WebSheet", _0x28fa5b ? "toggleFulls
     const creditsEntries = [
       { text: "Made by RobTop Games", scale: 0.8, font: "goldFont" },
       { text: "Lead Developers:", scale: 0.9, font: "bigFont" },
-      { text: "breadbb, PinkDev, rohanis0000,", scale: 0.7, font: "goldFont" },
-      { text: "Lasokar, and aloaf", scale: 0.7, font: "goldFont" },
+      { text: "rsalukuti, and 4arav", scale: 0.7, font: "goldFont" },
       { text: "Former Developers:", scale: 0.9, font: "bigFont" },
-      { text: "bog, AntiMatter, and arbstro", scale: 0.7, font: "goldFont" },
+      { text: "none", scale: 0.7, font: "goldFont" },
       { text: "Contributors:", scale: 0.9, font: "bigFont" },
-      { text: "t0nchi7, Itzar, zainojdaf,", scale: 0.7, font: "goldFont" },
-      { text: "Ameth7st, CoraBitz,", scale: 0.7, font: "goldFont" },
-      { text: "The Altruist, and ishy", scale: 0.7, font: "goldFont" },
-      { text: "we love you cora <3", scale: 0.4, font: "bigFont" },
+      { text: "DSalukuti", scale: 0.7, font: "goldFont" },
+       { text: "Artists:", scale: 0.9, font: "bigFont" },
+      { text: "DSalukuti", scale: 0.7, font: "goldFont" },
+     
       { text: "Playtesters:", scale: 0.9, font: "bigFont" },
-      { text: "Ameth7st, The Altruist,", scale: 0.7, font: "goldFont" },
-      { text: "and Piefaceluke", scale: 0.7, font: "goldFont" },
+      { text: "DSalukuti,", scale: 0.7, font: "goldFont" },
+      { text: "and many others", scale: 0.7, font: "goldFont" },
       { text: "© 2026 RobTop Games. All rights reserved.", scale: 0.4, font: "Arial", color: 0x000000 },
     ];
     let yPos = 0;

@@ -1145,7 +1145,7 @@ class GameScene extends UIScene {
         startPosSwitcher: false,
         smartStartPos: false,
         startPosOpacity: 1,
-        progressBar: false,
+        progressBar: true,
         hitboxTrail: false,
         showFPS: false,
         hidePauseBtn: false,
@@ -1586,6 +1586,7 @@ class GameScene extends UIScene {
     window.macroBot = this._macroBot;
   }
   _startMacroRecording(meta = {}) {
+    window.AutoPlayAI?.setEnabled(false, this);
     if (!this._macroBot) this._initMacroBot();
     this._macroBot.startRecording({
       level: window.currentlevel?.[2] || "",
@@ -1597,6 +1598,7 @@ class GameScene extends UIScene {
     return this._macroBot.stopRecording();
   }
   _startMacroPlayback(macroData) {
+    window.AutoPlayAI?.setEnabled(false, this);
     console.log(macroData);
     if (!this._macroBot) this._initMacroBot();
     this._macroBot.startPlayback(macroData);
@@ -1640,6 +1642,8 @@ class GameScene extends UIScene {
     fileInput.click();
   }
   _resetGameplayState() {
+    this._autoPlayAssisted = false;
+    window.AutoPlayAI?.reset();
     this._cameraX = -centerX;
     this._cameraY = 0;
     this._cameraXRef._v = -centerX;
@@ -2254,6 +2258,7 @@ class GameScene extends UIScene {
     return _0xd8019e * 60;
   }
   update(_0x54fa47, deltaTime) {
+    window.AutoPlayAI?.updateUI(this);
     this._restoreMirrorTransforms();
     if (this._pauseBtn && window.hidePauseBtn) {
       this._pauseBtn.setAlpha(0);
@@ -2365,7 +2370,7 @@ class GameScene extends UIScene {
     this._bottedIndicator.setVisible(this._macroBot?.playing && !this._menuActive && !this._paused && !this._levelWon);
     this._bottedIndicator.setPosition(10, 10 + (window.noClip * 20) + (window.noClip && window.noClipAccuracy * 40) + (window.showCPS * 20));
     if (this._macroBtn){
-      this._macroBtn.setVisible(window.macroBot);
+      this._macroBtn.setVisible(true);
     }
 
     this._fpsAccum += deltaTime;
@@ -2599,7 +2604,7 @@ class GameScene extends UIScene {
         this._totalDeaths++;
         localStorage.setItem("gd_totalDeaths", this._totalDeaths);
       }
-      if (!this._newBestShown) {
+      if (!this._autoPlayAssisted && !this._newBestShown) {
         this._newBestShown = true;
         let _0x435587 = this._level.endXPos || 6000;
         let _0x169d53 = this._playerWorldX;
@@ -2763,6 +2768,7 @@ class GameScene extends UIScene {
       this._physicsFrame++;
       this._physicsTick = (this._physicsTick || 0) + 1;
       this._applyJumpInput();
+      window.AutoPlayAI?.step(this);
       if (this._macroBot?.playing) {
         this._macroBot.step(this._physicsFrame);
       }
@@ -3662,7 +3668,9 @@ _applyMirrorEffect() {
     this._player.playEndAnimation(this._level.endXPos, () => this._levelComplete(), this._endPortalGameY);
   }
   _levelComplete() {
-    if (!this._practicedMode.practiceMode) {
+    if (this._autoPlayAssisted) {
+      this._level.resetCoinsForEditorCompletion?.();
+    } else if (!this._practicedMode.practiceMode) {
       const isNonPersistentCoinLevel = window.isEditor || this._level?._isStoredUserLevel?.();
       if (isNonPersistentCoinLevel) {
         this._level.resetCoinsForEditorCompletion?.();
