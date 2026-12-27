@@ -51,6 +51,7 @@ const phaserConfig = {
   parent: document.body,
   input: {
     windowEvents: false,
+    activePointers: 2,
     smoothFactor: 0
   },
   render: {
